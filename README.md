@@ -17,11 +17,12 @@ every repository: they all call these workflows at `@main`.
 
 | Path | What it is |
 | --- | --- |
-| [`.github/workflows/app-build.yml`](.github/workflows/app-build.yml) | Reusable build: XcodeGen, then every target and its tests for each platform's simulator. Optional unit tests. No secrets. |
+| [`.github/workflows/app-build.yml`](.github/workflows/app-build.yml) | Reusable build: XcodeGen, then each scheme and its tests for its platform, Swift package tests on Linux and macOS, optional unit tests. No secrets. |
 | [`.github/workflows/app-validate.yml`](.github/workflows/app-validate.yml) | Reusable validation: the standards check (`scripts/check_repo.py`), on Linux. |
 | [`.github/workflows/app-draft-release.yml`](.github/workflows/app-draft-release.yml) | Reusable draft release: keeps a DRAFT release for `MARKETING_VERSION`. Never publishes, never tags. |
-| [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload per platform, and optional App Store screenshots. |
-| [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review, behind the `app-store` environment. |
+| [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload each scheme (iOS, Mac, visionOS). |
+| [`.github/workflows/app-screenshots.yml`](.github/workflows/app-screenshots.yml) | Reusable screenshots: UI-test screenshots on iPhone, iPad, Apple Watch and Mac, uploaded to App Store Connect. |
+| [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform, behind the `app-store` environment. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
 | [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE), [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) | Organization-wide issue forms and pull request template. GitHub uses them for every repository that has none of its own. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`SUPPORT.md`](SUPPORT.md) | Organization-wide community health files, used the same way. |
@@ -29,7 +30,7 @@ every repository: they all call these workflows at `@main`.
 | [`scripts/pick_simulator.py`](scripts/pick_simulator.py), [`scripts/collect_screenshots.py`](scripts/collect_screenshots.py) | Helpers the shared workflows check out: pick the newest simulator, and turn UI test attachments into App Store screenshots. |
 | [`templates/repo/`](templates/repo) | The files a new app repository starts from. |
 | [`templates/CLAUDE.shared.md`](templates/CLAUDE.shared.md) | The shared rules block at the end of every repository's `CLAUDE.md`. |
-| [`workflow-templates/`](workflow-templates) | The five caller workflows as organization starter workflows (**Actions → New workflow**). |
+| [`workflow-templates/`](workflow-templates) | The caller workflows as organization starter workflows (**Actions → New workflow**). |
 | [`assets/`](assets) | The organization logo: `avatar.png` (square, for the GitHub avatar), `logo.svg`/`.png` (rounded) and `logo-transparent.svg`/`.png`. |
 
 ## Standards
@@ -48,7 +49,9 @@ each repository's Validate run: errors fail the run, warnings don't.
     validate.yml             calls app-validate.yml@main
     draft-release.yml        calls app-draft-release.yml@main
     testflight.yml           calls app-testflight.yml@main, secrets: inherit
+                             (and screenshots.yml after it, if the app has one)
     app-store-release.yml    calls app-store-release.yml@main, secrets: inherit
+    screenshots.yml          optional: calls app-screenshots.yml@main, secrets: inherit
 fastlane/
   Appfile                    app_identifier = APP_BUNDLE_ID from project.yml
   Fastfile                   templates/repo/fastlane/Fastfile, unchanged
@@ -69,15 +72,17 @@ App Store Connect `.p8` key, and a real Team ID in `project.yml`
 Retired and reported as errors: per-repository issue and PR templates,
 `.github/release.yml`, per-repository `CONTRIBUTING.md`, `SECURITY.md` and
 `SUPPORT.md` (the organization defaults here apply), and the old `ci.yml`
-workflow. `docs/RELEASING.md` gets a warning: the steps are below, and only
-app-specific setup (such as deploying a CloudKit schema) stays in the app's
-docs. Any other workflow file gets a warning.
+workflow. Any other workflow file gets a warning, and a caller may call only
+shared workflows (and its own `screenshots.yml`), with no steps of its own.
+An app's own setup (identifiers, the CloudKit schema, review notes) can live
+in `docs/RELEASING.md`; the shared steps are below.
 
 ### Platforms and versions
 
 - Every app targets the newest major OS only: iOS, iPadOS, macOS, watchOS
   and visionOS **27**. A deployment target below 27 is an error.
-- Builds run on the `xcode-27` macOS runner (the `runner` input changes it).
+- Builds run on the `xcode-27` macOS runner (the `runner` input changes it;
+  see One-time setup).
 - Swift and SwiftUI; data in Core Data or SwiftData with CloudKit. Core Data
   where the app shares a store with another iCloud user, since SwiftData's
   CloudKit sync can't.
@@ -91,10 +96,10 @@ The caller passes only what differs from the defaults:
 
 | Input | Default | Use |
 | --- | --- | --- |
-| `scheme` | the repository name | Xcode scheme. |
-| `project` | `<scheme>.xcodeproj` | The generated project. |
-| `platforms` | `iOS` | Space-separated: `iOS macOS watchOS visionOS`. A watchOS app embedded in the iOS app builds with iOS. |
-| `test` | `false` | Also run the unit tests on the newest iPhone Pro simulator. |
+| `targets` | `<repo> iOS` | One `Scheme Platform` line per scheme to build (`iOS`, `macOS`, `watchOS`, `visionOS`), each in its own job. |
+| `project` | `<repo>.xcodeproj` | The generated project. |
+| `swift-packages` | | Swift package paths to `swift test`, on Linux (`swift-image`, default `swift:6.2`) and macOS. |
+| `test` | `false` | Also run each iOS scheme's tests on the newest iPhone Pro simulator. |
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
 | `runner` | `xcode-27` | The macOS runner. |
 
@@ -126,14 +131,15 @@ pushes a tag.
    the tag.
 5. **TestFlight** runs on the tag. Its release check confirms the tag matches
    `project.yml`, has a dated CHANGELOG section and is on `main`; then it
-   archives a signed build for each platform and uploads it. The build number
-   is the run number. With `screenshots: true` it also replaces the App Store
-   screenshots.
+   archives a signed build for each scheme in `targets` and uploads it. The
+   build number is the run number. An app with `screenshots.yml` then
+   captures and uploads fresh App Store screenshots of that version.
 6. Test the build in TestFlight, including sharing between two Apple Accounts
    where the app shares data.
 7. **Actions → App Store Release → Run workflow** with the version (and the
-   build number, if not the latest). It waits for approval on the `app-store`
-   environment, then submits for App Review. Tick **auto_release** to go live
+   build number, if not the latest, and the platform for a multi-platform
+   app). It waits for approval on the `app-store` environment, then submits
+   each platform for App Review. Tick **auto_release** to go live
    as soon as Apple approves it.
 
 **Tags are never moved, deleted or re-created**, and history on `main` is
@@ -149,11 +155,44 @@ under `Changed`.
 | Input | Default | Use |
 | --- | --- | --- |
 | `version` | `MARKETING_VERSION` | Pass `${{ inputs.version }}` for manual runs; ignored for tags. |
-| `scheme`, `project`, `runner` | as for Build | |
-| `platforms` | `iOS` | Platforms to archive and upload, each in its own job: `iOS macOS visionOS`. watchOS ships inside the iOS app. |
-| `screenshots` | `false` | Capture and upload App Store screenshots (never fails the run). |
-| `screenshot-tests` | | The UI test class, for example `TwoCentsUITests/ScreenshotTests`. Name each attachment like `01-Budget`; one containing `iMessage` goes in the iMessage set. |
-| `after-screenshots` | | Extra shell after the upload, for example uploading iMessage screenshots. |
+| `targets` | `<repo> iOS` | One `Scheme Platform` line per app to upload (`iOS`, `macOS`, `visionOS`). watchOS ships inside the iOS app. |
+| `only` | | One platform, for a manual run's choice; blank or `all` uploads every target. |
+| `embedded-watch-app` | `false` | Fail the iOS upload if the archive has no Apple Watch app inside. |
+| `project`, `runner` | as for Build | |
+
+Its `version` output is the version uploaded, for the screenshots job.
+
+### Screenshots (`app-screenshots.yml`)
+
+Optional. The app's `screenshots.yml` holds its settings, runs by hand from
+**Actions → Screenshots**, runs when committed screenshots change on `main`,
+and is called by `testflight.yml` after an upload.
+
+| Input | Default | Use |
+| --- | --- | --- |
+| `mode` | `capture` | `capture` runs the screenshot UI tests; `committed` uploads `fastlane/screenshots` and `fastlane/screenshots-mac` as committed (after editing by hand). |
+| `upload` | `true` | Untick to only capture; the images are always attached to the run. |
+| `only` | | `iOS` (iPhone, iPad, Watch) or `macOS`; blank does both. |
+| `scheme`, `ios-tests` | `<repo>`, `<scheme>UITests` | The iOS app and its screenshot tests. |
+| `devices` | `medium large` | iOS simulators: `medium` (iPhone Pro), `large` (iPhone Pro Max), `ipad` (13-inch iPad Pro). Blank skips iOS. |
+| `watch-scheme` | | The Watch scheme whose UI tests take Watch screenshots. |
+| `mac-scheme`, `mac-build-settings` | | The Mac scheme whose UI tests take Mac screenshots, and extra build settings for them. |
+| `mac-background` | `#2A4BA8 #0E1F55` | Gradient behind each Mac window on the 2880x1800 canvas. |
+| `after-upload` | | Extra shell after the iOS upload, such as iMessage screenshots. |
+
+The UI tests name each screenshot with an `XCTAttachment` (`01-Today`); a name
+containing `iMessage` goes in the iMessage set. Screenshot mode should use
+demo data with no iCloud or Health. An empty folder is never uploaded (it
+would delete the set in App Store Connect), and a screenshot problem never
+fails the caller.
+
+### App Store Release inputs (`app-store-release.yml`)
+
+| Input | Default | Use |
+| --- | --- | --- |
+| `version`, `build`, `auto_release` | | From the run form. |
+| `platforms` | `iOS` | The App Store Connect platforms the app has: `iOS macOS visionOS`. |
+| `only` | | One platform, for a run form's choice; blank or `all` submits each. |
 
 ### Documentation
 
@@ -190,6 +229,18 @@ Create the key in App Store Connect under **Users and Access → Integrations �
 App Store Connect API → Team Keys** with the **Admin** role (Xcode uses it to
 create certificates and profiles in the cloud). Apple lets you download the
 `.p8` once.
+
+### macOS runner
+
+Every Apple job runs on `xcode-27`, a GitHub-hosted larger macOS runner.
+Larger runners belong to one organization, so BisMan-Catholic needs its own
+(it needs a paid organization plan):
+
+1. **Organization settings → Actions → Runners → New runner → New
+   GitHub-hosted runner**.
+2. Choose a macOS image with Xcode 27 and name the runner `xcode-27`, with the
+   same settings as in bisman-automations.
+3. Let every app repository use it.
 
 ### Each app repository
 

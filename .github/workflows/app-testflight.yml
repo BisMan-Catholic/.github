@@ -18,19 +18,23 @@
 #       with:
 #         version: ${{ inputs.version }}
 #       secrets: inherit
+#     # Optional: fresh App Store screenshots of the same version.
+#     screenshots:
+#       needs: testflight
+#       uses: ./.github/workflows/screenshots.yml
+#       with:
+#         version: ${{ needs.testflight.outputs.version }}
+#       secrets: inherit
 #
 # 1. Release check (tags only): the tag matches MARKETING_VERSION in
 #    project.yml, CHANGELOG.md has a dated section for it, and the tagged
 #    commit is on main. If it fails, nothing is uploaded; fix it with a new
 #    patch release, never by moving the tag.
-# 2. Archive and upload, once per platform: a signed Release build, uploaded
-#    to App Store Connect. The build number is the workflow run number, so it
-#    always goes up. Signing is automatic: Xcode uses the App Store Connect API
-#    key to create or fetch the certificate and profiles in the cloud.
-# 3. Screenshots (optional): runs the screenshot UI tests on the newest iPhone
-#    Pro and Pro Max simulators, attaches the images to the run, and replaces
-#    the App Store screenshots with `fastlane upload_screenshots`. It never
-#    fails the run.
+# 2. Archive and upload, one job per "Scheme Platform" line in `targets`: a
+#    signed Release build, uploaded to App Store Connect. The build number is
+#    the workflow run number, so it always goes up. Signing is automatic: Xcode
+#    uses the App Store Connect API key to create or fetch the certificate and
+#    profiles in the cloud.
 #
 # Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID, set once
 # as BisMan-Catholic organization secrets (see the README).
@@ -44,39 +48,33 @@ on:
         description: Marketing version for a manual run. Blank uses project.yml.
         type: string
         default: ""
-      scheme:
-        description: Xcode scheme. Default is the repository name.
+      targets:
+        description: >-
+          One "Scheme Platform" pair per line to archive and upload (iOS,
+          macOS, visionOS). A watchOS app ships inside the iOS app. Blank
+          uploads the scheme named after the repository for iOS.
+        type: string
+        default: ""
+      only:
+        description: Upload just this platform (for example from a manual run's choice). Blank or "all" uploads every target.
         type: string
         default: ""
       project:
-        description: The generated .xcodeproj. Default is <scheme>.xcodeproj.
+        description: The generated .xcodeproj. Default is <repository name>.xcodeproj.
         type: string
         default: ""
-      platforms:
-        description: >-
-          Space-separated platforms to archive and upload (iOS, macOS,
-          visionOS). A watchOS app ships inside the iOS app.
-        type: string
-        default: "iOS"
-      screenshots:
-        description: Capture and upload App Store screenshots.
+      embedded-watch-app:
+        description: Fail the iOS upload if the archive has no Apple Watch app inside.
         type: boolean
         default: false
-      screenshot-tests:
-        description: The UI test class that captures them, for example TwoCentsUITests/ScreenshotTests.
-        type: string
-        default: ""
-      after-screenshots:
-        description: >-
-          Extra shell run after the screenshots are uploaded (for example
-          iMessage screenshots). ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and
-          VERSION are set.
-        type: string
-        default: ""
       runner:
         description: The macOS runner with Xcode 27.
         type: string
         default: "xcode-27"
+    outputs:
+      version:
+        description: The marketing version that was uploaded.
+        value: ${{ jobs.check.outputs.version }}
     secrets:
       ASC_KEY_ID:
         required: false
@@ -96,17 +94,21 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      platforms: ${{ steps.version.outputs.platforms }}
+      matrix: ${{ steps.version.outputs.matrix }}
+      project: ${{ steps.version.outputs.project }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Work out version and platforms
+      - name: Work out version and targets
         id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          PLATFORMS: ${{ inputs.platforms }}
+          TARGETS: ${{ inputs.targets }}
+          ONLY: ${{ inputs.only }}
+          PROJECT: ${{ inputs.project }}
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
           project_version=$(sed -nE 's/^[[:space:]]+MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | awk 'NR == 1')
@@ -115,14 +117,33 @@ jobs:
           else
             version="${INPUT_VERSION:-$project_version}"
           fi
-          # shellcheck disable=SC2086
-          platforms=$(printf '%s\n' $PLATFORMS | jq -R . | jq -sc .)
           {
             echo "version=$version"
             echo "project_version=$project_version"
-            echo "platforms=$platforms"
+            echo "project=${PROJECT:-$REPO_NAME.xcodeproj}"
           } >> "$GITHUB_OUTPUT"
-          echo "Version ${version}, platforms ${platforms}"
+          python3 - <<'PY'
+          import json
+          import os
+
+          repo = os.environ["REPO_NAME"]
+          only = os.environ["ONLY"].strip().lower()
+          lines = [line.split() for line in os.environ["TARGETS"].splitlines() if line.strip()]
+          if not lines:
+              lines = [[repo, "iOS"]]
+          include = []
+          for parts in lines:
+              if len(parts) != 2 or parts[1] not in ("iOS", "macOS", "visionOS"):
+                  raise SystemExit(f"::error::Bad targets line {' '.join(parts)!r}: use 'Scheme Platform'")
+              if only in ("", "all", "both") or only == parts[1].lower():
+                  include.append({"scheme": parts[0], "platform": parts[1]})
+          if not include:
+              raise SystemExit(f"::error::No target is for platform {only!r}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"matrix={json.dumps({'include': include})}\n")
+          print(json.dumps(include))
+          PY
+          echo "Version ${version}"
 
       - name: Tag, project.yml and CHANGELOG.md agree, and the tag is on main
         if: startsWith(github.ref, 'refs/tags/v')
@@ -151,23 +172,24 @@ jobs:
           exit "$status"
 
   upload:
-    name: Archive and upload (${{ matrix.platform }})
+    name: Archive and upload (${{ matrix.scheme }}, ${{ matrix.platform }})
     needs: check
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     concurrency:
       group: testflight-${{ github.repository }}-${{ matrix.platform }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      matrix:
-        platform: ${{ fromJSON(needs.check.outputs.platforms) }}
+      matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       BUILD_NUMBER: ${{ github.run_number }}
       VERSION: ${{ needs.check.outputs.version }}
+      PROJECT: ${{ needs.check.outputs.project }}
+      SCHEME: ${{ matrix.scheme }}
       PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v5
@@ -183,18 +205,6 @@ jobs:
             fi
           done
 
-      - name: Work out scheme and project
-        env:
-          SCHEME: ${{ inputs.scheme }}
-          PROJECT: ${{ inputs.project }}
-          REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          scheme="${SCHEME:-$REPO_NAME}"
-          {
-            echo "SCHEME=$scheme"
-            echo "PROJECT=${PROJECT:-$scheme.xcodeproj}"
-          } >> "$GITHUB_ENV"
-
       - name: Write API key
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -204,7 +214,7 @@ jobs:
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
 
       - name: Generate project
         run: xcodegen generate
@@ -227,6 +237,16 @@ jobs:
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | xcbeautify --renderer github-actions || exit 1
+
+      - name: Check the Watch app is embedded
+        if: inputs.embedded-watch-app && matrix.platform == 'iOS'
+        run: |
+          app=$(find "$RUNNER_TEMP/App.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)
+          ls "$app/Watch" "$app/PlugIns" || true
+          if ! find "$app/Watch" -maxdepth 1 -name '*.app' 2>/dev/null | grep -q .; then
+            echo "::error::The Apple Watch app is missing from the archive."
+            exit 1
+          fi
 
       - name: Upload to App Store Connect
         run: |
@@ -265,118 +285,4 @@ jobs:
 
       - name: Remove API key
         if: always()
-        run: rm -f "${KEY_PATH:?}"
-
-  screenshots:
-    name: App Store screenshots
-    needs: check
-    if: inputs.screenshots
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 75
-    # A screenshot problem never fails the TestFlight run. The images are
-    # always attached to the run, even when the upload step doesn't succeed.
-    continue-on-error: true
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      VERSION: ${{ needs.check.outputs.version }}
-      TESTS: ${{ inputs.screenshot-tests }}
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/checkout@v5
-        with:
-          repository: BisMan-Catholic/.github
-          path: .shared
-
-      - name: Work out scheme and project
-        env:
-          SCHEME: ${{ inputs.scheme }}
-          PROJECT: ${{ inputs.project }}
-          REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          if [ -z "$TESTS" ]; then
-            echo "::error::Set screenshot-tests (for example AppUITests/ScreenshotTests) to capture screenshots."
-            exit 1
-          fi
-          scheme="${SCHEME:-$REPO_NAME}"
-          {
-            echo "SCHEME=$scheme"
-            echo "PROJECT=${PROJECT:-$scheme.xcodeproj}"
-          } >> "$GITHUB_ENV"
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate project
-        run: xcodegen generate
-
-      - name: Build for testing
-        run: |
-          set -o pipefail
-          # Build once for the simulator; each device then runs the tests without rebuilding.
-          xcodebuild build-for-testing \
-            -project "$PROJECT" \
-            -scheme "$SCHEME" \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGNING_ALLOWED=NO \
-            | xcbeautify --renderer github-actions || exit 1
-
-      - name: Capture screenshots
-        timeout-minutes: 40
-        run: |
-          set -o pipefail
-          out="fastlane/screenshots/en-US"
-          rm -rf "${out:?}"
-          mkdir -p "$out"
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
-          for size in medium large; do
-            if [ "$size" = medium ]; then pattern='iPhone \d+ Pro'; else pattern='iPhone \d+ Pro Max'; fi
-            UDID=$(python3 .shared/scripts/pick_simulator.py "$pattern" < "$RUNNER_TEMP/devices.json")
-            if [ -z "$UDID" ]; then echo "::warning::No $size iPhone simulator found"; continue; fi
-            xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b
-            xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
-              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
-            xcrun simctl ui "$UDID" appearance light
-            xcodebuild test-without-building \
-              -project "$PROJECT" \
-              -scheme "$SCHEME" \
-              -destination "id=$UDID" \
-              -derivedDataPath "$RUNNER_TEMP/dd" \
-              -resultBundlePath "$RUNNER_TEMP/$size.xcresult" \
-              -only-testing:"$TESTS" \
-              | xcbeautify --renderer github-actions || echo "::warning::Some screenshot tests failed on $size"
-            attachments="${RUNNER_TEMP:?}/${size:?}-attachments"
-            rm -rf "$attachments"
-            xcrun xcresulttool export attachments \
-              --path "$RUNNER_TEMP/$size.xcresult" \
-              --output-path "$attachments"
-            python3 .shared/scripts/collect_screenshots.py "$attachments" "$size" "$out"
-            xcrun simctl shutdown "$UDID" || true
-          done
-          find fastlane/screenshots -type f | sort
-
-      - name: Save screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-store-screenshots-${{ needs.check.outputs.version }}
-          path: fastlane/screenshots/en-US
-          if-no-files-found: warn
-
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.4"
-          bundler-cache: true
-
-      - name: Upload to App Store Connect
-        run: bundle exec fastlane upload_screenshots version:"$VERSION"
-
-      - name: After screenshots
-        if: inputs.after-screenshots != ''
-        env:
-          AFTER: ${{ inputs.after-screenshots }}
-        run: bash -euo pipefail -c "$AFTER"
+        run: rm -f "${KEY_PATH:-/nonexistent}"

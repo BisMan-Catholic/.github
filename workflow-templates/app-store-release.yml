@@ -13,6 +13,12 @@ on:
         description: Release automatically as soon as Apple approves it
         type: boolean
         default: false
+      # For apps on more than one platform:
+      # platforms:
+      #   description: Which versions to submit
+      #   type: choice
+      #   default: all
+      #   options: [all, iOS, macOS]
 
 permissions:
   contents: read
@@ -24,4 +30,6 @@ jobs:
       version: ${{ inputs.version }}
       build: ${{ inputs.build }}
       auto_release: ${{ inputs.auto_release }}
+      # platforms: "iOS macOS"
+      # only: ${{ inputs.platforms }}
     secrets: inherit

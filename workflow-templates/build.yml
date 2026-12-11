@@ -15,8 +15,11 @@ permissions:
 jobs:
   build:
     uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
-    # Only what differs from the defaults (scheme = repo name, platforms "iOS").
+    # Only what differs from the defaults (the scheme named after the repo, for iOS).
     # with:
-    #   platforms: "iOS macOS"
+    #   targets: |
+    #     SCHEME iOS
+    #     SCHEMEMac macOS
+    #   swift-packages: Packages/SCHEMEKit
     #   test: true
-    #   skip-testing: "SCHEMEUITests/ScreenshotTests"
+    #   skip-testing: SCHEMEUITests

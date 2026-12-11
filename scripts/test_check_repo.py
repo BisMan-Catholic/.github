@@ -141,6 +141,52 @@ class CheckRepoTest(unittest.TestCase):
         self.assertEqual(report.errors, [])
         self.assertTrue(any("bisman-automations" in m for _, m in report.warnings))
 
+    def test_screenshots_caller_without_secrets(self) -> None:
+        self.edit(".github/workflows/screenshots.yml", "    secrets: inherit\n", "")
+        self.assertIn("screenshots.yml: needs 'secrets: inherit'", self.messages())
+
+    def test_screenshots_caller_is_optional(self) -> None:
+        (self.repo / ".github" / "workflows" / "screenshots.yml").unlink()
+        self.assertEqual(self.run_check().errors, [])
+
+    def test_testflight_may_call_local_screenshots(self) -> None:
+        self.edit(
+            ".github/workflows/testflight.yml",
+            "  # screenshots:\n  #   needs: testflight\n  #   uses: ./.github/workflows/screenshots.yml",
+            "  screenshots:\n    needs: testflight\n    uses: ./.github/workflows/screenshots.yml\n    secrets: inherit",
+        )
+        self.assertEqual(self.run_check().errors, [])
+
+    def test_caller_using_third_party_action(self) -> None:
+        self.edit(
+            ".github/workflows/validate.yml",
+            "    uses: BisMan-Catholic/.github/.github/workflows/app-validate.yml@main",
+            "    uses: BisMan-Catholic/.github/.github/workflows/app-validate.yml@main\n"
+            "  other:\n    uses: someone/else/.github/workflows/x.yml@v1",
+        )
+        self.assertIn("callers only call shared workflows", self.messages())
+
+    def test_gitignore_with_trailing_slash(self) -> None:
+        self.edit(".gitignore", "*.xcodeproj\n", "*.xcodeproj/\n")
+        self.assertEqual(self.run_check().errors, [])
+
+    def test_undated_first_release_warns(self) -> None:
+        self.edit("CHANGELOG.md", "## [0.1.0] - 2026-12-01", "## [0.1.0] - Unreleased")
+        report = self.run_check()
+        self.assertEqual(report.errors, [])
+        self.assertTrue(any("isn't dated yet" in m for _, m in report.warnings))
+
+    def test_undated_older_release_fails(self) -> None:
+        self.edit(
+            "CHANGELOG.md",
+            "## [0.1.0] - 2026-12-01",
+            "## [0.2.0] - 2026-12-02\n\n### Fixed\n- x\n\n## [0.1.0] - Unreleased",
+        )
+        self.edit(
+            "project.yml", 'MARKETING_VERSION: "0.1.0"', 'MARKETING_VERSION: "0.2.0"'
+        )
+        self.assertIn("[0.1.0] should be", self.messages())
+
 
 if __name__ == "__main__":
     unittest.main()

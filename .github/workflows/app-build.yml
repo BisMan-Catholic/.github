@@ -14,33 +14,43 @@
 #   jobs:
 #     build:
 #       uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
+#       with:
+#         targets: |
+#           Cana iOS
+#           CanaMac macOS
 #
-# Generates the project from project.yml with XcodeGen and builds every target
-# of the scheme, plus its tests, for each platform's simulator (and for the Mac).
-# No signing and no secrets, so it runs for pull requests from forks too. With
-# `test: true` it also runs the unit tests (never the screenshot UI tests).
+# Generates the project from project.yml with XcodeGen and builds each scheme,
+# with its tests, for its platform's simulator (or for the Mac), one job per
+# scheme. No signing and no secrets, so it runs for pull requests from forks
+# too. Swift packages listed in `swift-packages` are tested on Linux and macOS.
+# With `test: true` each iOS scheme's tests also run on the newest iPhone
+# Pro simulator.
 
 name: App build
 
 on:
   workflow_call:
     inputs:
-      scheme:
-        description: Xcode scheme. Default is the repository name.
+      targets:
+        description: >-
+          One "Scheme Platform" pair per line (platforms: iOS, macOS, watchOS,
+          visionOS). Blank builds the scheme named after the repository for iOS.
         type: string
         default: ""
       project:
-        description: The generated .xcodeproj. Default is <scheme>.xcodeproj.
+        description: The generated .xcodeproj. Default is <repository name>.xcodeproj.
         type: string
         default: ""
-      platforms:
-        description: >-
-          Space-separated platforms to build: iOS, macOS, watchOS, visionOS. A
-          watchOS app embedded in the iOS app is built with iOS.
+      swift-packages:
+        description: Space-separated Swift package paths to `swift test`, on Linux and macOS.
         type: string
-        default: "iOS"
+        default: ""
+      swift-image:
+        description: The Swift container image for the Linux package tests.
+        type: string
+        default: "swift:6.2"
       test:
-        description: Also run the unit tests on the newest iPhone simulator.
+        description: Also run each iOS scheme's tests on the newest iPhone Pro simulator.
         type: boolean
         default: false
       skip-testing:
@@ -55,70 +65,122 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      project: ${{ steps.plan.outputs.project }}
+      packages: ${{ steps.plan.outputs.packages }}
+    steps:
+      - name: Work out schemes and project
+        id: plan
+        env:
+          TARGETS: ${{ inputs.targets }}
+          PROJECT: ${{ inputs.project }}
+          PACKAGES: ${{ inputs.swift-packages }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          repo = os.environ["REPO_NAME"]
+          lines = [line.split() for line in os.environ["TARGETS"].splitlines() if line.strip()]
+          if not lines:
+              lines = [[repo, "iOS"]]
+          include = []
+          for parts in lines:
+              if len(parts) != 2 or parts[1] not in ("iOS", "macOS", "watchOS", "visionOS"):
+                  raise SystemExit(f"::error::Bad targets line {' '.join(parts)!r}: use 'Scheme Platform'")
+              scheme, platform = parts
+              destination = "generic/platform=macOS" if platform == "macOS" else f"generic/platform={platform} Simulator"
+              include.append({"scheme": scheme, "platform": platform, "destination": destination})
+          include[0]["first"] = True
+          packages = os.environ["PACKAGES"].split()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"matrix={json.dumps({'include': include})}\n")
+              out.write(f"project={os.environ['PROJECT'] or repo + '.xcodeproj'}\n")
+              out.write(f"packages={json.dumps(packages)}\n")
+          print(json.dumps(include, indent=2), packages)
+          PY
+
+  packages-linux:
+    name: Package tests (Linux, ${{ matrix.package }})
+    needs: plan
+    if: needs.plan.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    container: ${{ inputs.swift-image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: swift test --package-path "$PACKAGE"
+
   build:
-    name: Build
+    name: Build (${{ matrix.scheme }})
+    needs: plan
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
-    concurrency:
-      group: build-${{ github.repository }}-${{ github.ref }}
-      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      PROJECT: ${{ needs.plan.outputs.project }}
+      SCHEME: ${{ matrix.scheme }}
+      DESTINATION: ${{ matrix.destination }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: Work out scheme and project
-        id: names
-        env:
-          SCHEME: ${{ inputs.scheme }}
-          PROJECT: ${{ inputs.project }}
-          REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          scheme="${SCHEME:-$REPO_NAME}"
-          project="${PROJECT:-$scheme.xcodeproj}"
-          echo "scheme=$scheme" >> "$GITHUB_OUTPUT"
-          echo "project=$project" >> "$GITHUB_OUTPUT"
-
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
 
       - name: Generate project
         run: xcodegen generate
 
-      - name: Build for each platform
+      - name: Package tests (macOS)
+        if: matrix.first && needs.plan.outputs.packages != '[]'
         env:
-          SCHEME: ${{ steps.names.outputs.scheme }}
-          PROJECT: ${{ steps.names.outputs.project }}
-          PLATFORMS: ${{ inputs.platforms }}
+          PACKAGES: ${{ inputs.swift-packages }}
         run: |
-          set -o pipefail
-          for platform in $PLATFORMS; do
-            case "$platform" in
-              macOS) destination="generic/platform=macOS" ;;
-              *) destination="generic/platform=${platform} Simulator" ;;
-            esac
-            echo "::group::${platform}"
-            xcodebuild build-for-testing \
-              -project "$PROJECT" \
-              -scheme "$SCHEME" \
-              -configuration Debug \
-              -destination "$destination" \
-              CODE_SIGNING_ALLOWED=NO \
-              | xcbeautify --renderer github-actions || exit 1
+          for package in $PACKAGES; do
+            echo "::group::$package"
+            swift test --package-path "$package"
             echo "::endgroup::"
           done
 
+      - name: Build app and tests
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination "$DESTINATION" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions || exit 1
+
       - name: Get the shared scripts
-        if: inputs.test
+        if: inputs.test && matrix.platform == 'iOS'
         uses: actions/checkout@v5
         with:
           repository: BisMan-Catholic/.github
           path: .shared
 
       - name: Unit tests
-        if: inputs.test
+        if: inputs.test && matrix.platform == 'iOS'
         env:
-          SCHEME: ${{ steps.names.outputs.scheme }}
-          PROJECT: ${{ steps.names.outputs.project }}
           SKIP: ${{ inputs.skip-testing }}
         run: |
           set -o pipefail
@@ -126,10 +188,10 @@ jobs:
           if [ -z "$udid" ]; then echo "::error::No iPhone Pro simulator found."; exit 1; fi
           args=()
           for t in $SKIP; do args+=("-skip-testing:$t"); done
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
             -destination "id=$udid" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
             "${args[@]}" \
-            CODE_SIGNING_ALLOWED=NO \
             | xcbeautify --renderer github-actions || exit 1

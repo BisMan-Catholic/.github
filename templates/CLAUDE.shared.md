@@ -49,13 +49,13 @@
 
 ### CI (shared workflows)
 
-- `.github/workflows/` holds five thin callers of the reusable workflows in
+- `.github/workflows/` holds thin callers of the reusable workflows in
   [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github):
-  `build.yml` (every target for the simulator, optional unit tests),
-  `validate.yml` (standards), `draft-release.yml`, `testflight.yml` and
-  `app-store-release.yml`. Don't add jobs to the callers. Use the shared
-  workflow's inputs, or change the shared workflow so every app gets the
-  improvement.
+  `build.yml` (each scheme for its platform, package and unit tests),
+  `validate.yml` (standards), `draft-release.yml`, `testflight.yml`,
+  `app-store-release.yml` and, optionally, `screenshots.yml`. Don't add
+  steps or other jobs to the callers. Use the shared workflow's inputs, or
+  change the shared workflow so every app gets the improvement.
 - The App Store Connect API key and Team ID are organization secrets
   (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`), passed with
   `secrets: inherit`. Never write them, or a `.p8` file, into the repo.

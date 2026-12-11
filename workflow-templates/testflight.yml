@@ -8,6 +8,12 @@ on:
       version:
         description: Marketing version (blank = the one in project.yml)
         required: false
+      # For apps on more than one platform:
+      # platforms:
+      #   description: Which apps to upload
+      #   type: choice
+      #   default: all
+      #   options: [all, iOS, macOS]
 
 permissions:
   contents: read
@@ -17,8 +23,18 @@ jobs:
     uses: BisMan-Catholic/.github/.github/workflows/app-testflight.yml@main
     with:
       version: ${{ inputs.version }}
-      # Only what differs from the defaults (scheme = repo name, platforms "iOS").
-      # platforms: "iOS macOS"
-      # screenshots: true
-      # screenshot-tests: "SCHEMEUITests/ScreenshotTests"
+      # Only what differs from the defaults (the scheme named after the repo, for iOS).
+      # targets: |
+      #   SCHEME iOS
+      #   SCHEMEMac macOS
+      # only: ${{ inputs.platforms }}
+      # embedded-watch-app: true
     secrets: inherit
+
+  # Fresh App Store screenshots of the same version (needs screenshots.yml).
+  # screenshots:
+  #   needs: testflight
+  #   uses: ./.github/workflows/screenshots.yml
+  #   with:
+  #     version: ${{ needs.testflight.outputs.version }}
+  #   secrets: inherit

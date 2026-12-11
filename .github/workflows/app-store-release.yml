@@ -15,6 +15,11 @@
 #           description: Release automatically as soon as Apple approves it
 #           type: boolean
 #           default: false
+#         # Apps on more than one platform add a choice, passed as `only`:
+#         # only:
+#         #   type: choice
+#         #   default: all
+#         #   options: [all, iOS, macOS]
 #   permissions:
 #     contents: read
 #   jobs:
@@ -26,7 +31,8 @@
 #         auto_release: ${{ inputs.auto_release }}
 #       secrets: inherit
 #
-# The job uses the repository's "app-store" environment. Make Donavan its
+# One job per platform in `platforms` (iOS, macOS, visionOS), one after the
+# other. The job uses the repository's "app-store" environment. Make Donavan its
 # required reviewer (Settings > Environments) so every submission waits for
 # a final approval. It runs the repo's `fastlane release` lane
 # (templates/repo/fastlane/Fastfile).
@@ -45,6 +51,14 @@ on:
       auto_release:
         type: boolean
         default: false
+      platforms:
+        description: Space-separated App Store Connect platforms the app has (iOS, macOS, visionOS). iOS includes a Watch app.
+        type: string
+        default: "iOS"
+      only:
+        description: Submit just this platform. Blank or "all" submits every one.
+        type: string
+        default: ""
       runner:
         description: Any macOS runner; Xcode isn't needed to submit.
         type: string
@@ -61,11 +75,47 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Work out platforms
+        id: plan
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          lanes = {"ios": "ios", "macos": "osx", "visionos": "xros"}
+          only = os.environ["ONLY"].strip().lower()
+          include = []
+          for platform in os.environ["PLATFORMS"].split():
+              lane = lanes.get(platform.lower())
+              if not lane:
+                  raise SystemExit(f"::error::Unknown platform {platform!r} (use iOS, macOS, visionOS)")
+              if only in ("", "all", "both") or only == platform.lower():
+                  include.append({"platform": platform, "fastlane": lane})
+          if not include:
+              raise SystemExit(f"::error::No platform matches {only!r}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"matrix={json.dumps({'include': include})}\n")
+          PY
+
   submit:
-    name: Submit for review
+    name: Submit for review (${{ matrix.platform }})
+    needs: plan
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     environment: app-store
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -74,6 +124,8 @@ jobs:
       BUILD: ${{ inputs.build }}
       AUTO_RELEASE: ${{ inputs.auto_release }}
       APP_NAME: ${{ github.event.repository.name }}
+      PLATFORM: ${{ matrix.platform }}
+      LANE_PLATFORM: ${{ matrix.fastlane }}
     steps:
       - uses: actions/checkout@v5
 
@@ -96,6 +148,7 @@ jobs:
       - name: Submit to App Review
         run: |
           bundle exec fastlane release \
+            platform:"$LANE_PLATFORM" \
             version:"$VERSION" \
             build:"$BUILD" \
             auto_release:"$AUTO_RELEASE"
@@ -103,7 +156,7 @@ jobs:
       - name: Summary
         run: |
           {
-            echo "### Submitted ${APP_NAME} ${VERSION} for review"
+            echo "### Submitted ${APP_NAME} ${VERSION} (${PLATFORM}) for review"
             if [ "$AUTO_RELEASE" = "true" ]; then
               echo "It goes live automatically once approved."
             else

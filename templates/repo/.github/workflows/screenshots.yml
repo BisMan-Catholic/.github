@@ -1,0 +1,60 @@
+# Optional: App Store screenshots. Delete this file if the app's screenshots
+# are managed by hand in App Store Connect (and the screenshots job in
+# testflight.yml).
+name: Screenshots
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+      only:
+        type: string
+        default: ""
+      # Declared so a call from TestFlight captures, even though its event is a push.
+      mode:
+        type: string
+        default: capture
+      upload:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App Store version to update (blank = MARKETING_VERSION in project.yml)
+        required: false
+      only:
+        description: Which platforms
+        type: choice
+        default: all
+        options: [all, iOS, macOS]
+      mode:
+        description: Capture new screenshots, or upload the committed ones
+        type: choice
+        default: capture
+        options: [capture, committed]
+      upload:
+        description: Upload to App Store Connect (untick to only capture)
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: ["fastlane/screenshots/**", "fastlane/screenshots-mac/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    uses: BisMan-Catholic/.github/.github/workflows/app-screenshots.yml@main
+    with:
+      version: ${{ inputs.version }}
+      only: ${{ inputs.only }}
+      mode: ${{ inputs.mode || (github.event_name == 'push' && 'committed') || 'capture' }}
+      upload: ${{ inputs.upload != false }}
+      # The app's screenshot settings; see app-screenshots.yml for all of them.
+      devices: "medium large"
+      # watch-scheme: SCHEMEWatch
+      # mac-scheme: SCHEMEMac
+    secrets: inherit

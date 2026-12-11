@@ -41,8 +41,20 @@ CALLERS = {
     "app-store-release.yml": "app-store-release.yml",
 }
 
+# Optional callers: an app has them only if it uses that shared workflow.
+OPTIONAL_CALLERS = {
+    "screenshots.yml": "app-screenshots.yml",
+}
+
 # Workflow files from the per-repo layout, replaced by the callers.
 RETIRED_WORKFLOWS = {"ci.yml", "release.yml", "release-check.yml"}
+
+# Shared workflows that need the App Store Connect organization secrets.
+SECRET_WORKFLOWS = {
+    "app-testflight.yml",
+    "app-store-release.yml",
+    "app-screenshots.yml",
+}
 
 REQUIRED_FILES = [
     ".github/CODEOWNERS",
@@ -68,9 +80,6 @@ RETIRED_FILES = [
     "SECURITY.md",
     "SUPPORT.md",
 ]
-
-# Replaced by this repository's README ("Releases" and "One-time setup").
-RETIRED_DOCS = ["docs/RELEASING.md"]
 
 README_SECTIONS = [
     "Features",
@@ -130,13 +139,6 @@ def check_layout(repo: Path, report: Report) -> None:
             report.error(
                 rel, f"retired: the organization default in {ORG}/.github applies"
             )
-    for rel in RETIRED_DOCS:
-        if (repo / rel).exists():
-            report.warning(
-                rel,
-                f"the release steps live in the {ORG}/.github README; keep only "
-                "app-specific setup (such as the CloudKit schema) in CLAUDE.md or the README",
-            )
 
     privacy_manifests = []
     for path in walk(repo):
@@ -153,8 +155,9 @@ def check_layout(repo: Path, report: Report) -> None:
         )
 
     gitignore = read(repo, ".gitignore") or ""
-    for pattern in ("*.xcodeproj", "xcuserdata/", "*.p8"):
-        if pattern not in gitignore.split():
+    entries = {line.strip().rstrip("/") for line in gitignore.splitlines()}
+    for pattern in ("*.xcodeproj", "xcuserdata", "*.p8"):
+        if pattern not in entries:
             report.error(".gitignore", f"should ignore {pattern}")
 
 
@@ -175,7 +178,9 @@ def check_shared_files(repo: Path, report: Report) -> None:
 def check_workflows(repo: Path, report: Report) -> None:
     folder = repo / ".github" / "workflows"
     present = {p.name for p in folder.glob("*.y*ml")} if folder.is_dir() else set()
-    for caller, shared in CALLERS.items():
+    callers = dict(CALLERS)
+    callers.update({k: v for k, v in OPTIONAL_CALLERS.items() if k in present})
+    for caller, shared in callers.items():
         rel = f".github/workflows/{caller}"
         text = read(repo, rel)
         if text is None:
@@ -183,25 +188,30 @@ def check_workflows(repo: Path, report: Report) -> None:
                 rel, f"missing: calls {ORG}/.github/.github/workflows/{shared}@main"
             )
             continue
-        uses = re.findall(r"^\s+uses:\s*(\S+)", text, re.M)
+        uses = [u.lower() for u in re.findall(r"^\s+uses:\s*(\S+)", text, re.M)]
         want = f"{ORG}/.github/.github/workflows/{shared}@main".lower()
-        if want not in [u.lower() for u in uses]:
+        if want not in uses:
             report.error(
                 rel, f"should call {ORG}/.github/.github/workflows/{shared}@main"
             )
-        steps = re.findall(r"^\s+steps:", text, re.M)
-        if steps:
+        for other in uses:
+            if other != want and not (
+                other.startswith(f"{ORG}/.github/.github/workflows/".lower())
+                or other.startswith("./.github/workflows/")
+            ):
+                report.error(rel, f"calls {other}; callers only call shared workflows")
+        if re.search(r"^\s+steps:", text, re.M):
             report.error(
                 rel,
                 "callers have no steps of their own: use the shared workflow's inputs",
             )
-        if shared in ("app-testflight.yml", "app-store-release.yml") and not re.search(
+        if shared in SECRET_WORKFLOWS and not re.search(
             r"^\s+secrets:\s*inherit\s*$", text, re.M
         ):
             report.error(
                 rel, "needs 'secrets: inherit' for the App Store Connect secrets"
             )
-    for name in sorted(present - set(CALLERS)):
+    for name in sorted(present - set(CALLERS) - set(OPTIONAL_CALLERS)):
         rel = f".github/workflows/{name}"
         if name in RETIRED_WORKFLOWS:
             report.error(rel, "retired: replaced by the shared callers")
@@ -291,7 +301,13 @@ def check_changelog(repo: Path, report: Report, version: str | None, name: str) 
             continue
         if not SEMVER.match(ver):
             report.error(rel, f"[{ver}] isn't X.Y.Z")
-        if not re.fullmatch(r" - \d{4}-\d{2}-\d{2}", rest):
+        if rest == " - Unreleased" and ver == version:
+            report.warning(
+                rel,
+                f"[{ver}] isn't dated yet: put the date in the release commit "
+                "(TestFlight's release check needs it)",
+            )
+        elif not re.fullmatch(r" - \d{4}-\d{2}-\d{2}", rest):
             report.error(rel, f"[{ver}] should be '## [{ver}] - YYYY-MM-DD'")
         if not re.search(rf"^\[{re.escape(ver)}\]:\s*\S+", text, re.M):
             report.error(rel, f"no link for [{ver}] at the bottom")

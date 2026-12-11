@@ -1,0 +1,11 @@
+{
+  "name": "BisMan-Catholic App Store screenshots",
+  "description": "Captures App Store screenshots on iPhone, iPad, Apple Watch and Mac simulators from the UI tests, and uploads them.",
+  "iconName": "octicon device-camera",
+  "categories": [
+    "Swift"
+  ],
+  "filePatterns": [
+    "^project\\.yml$"
+  ]
+}

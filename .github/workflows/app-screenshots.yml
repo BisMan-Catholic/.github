@@ -1,0 +1,335 @@
+# Reusable "screenshots" workflow for every BisMan-Catholic app: App Store
+# screenshots for iPhone, iPad, Apple Watch and Mac. Called from each repo's
+# .github/workflows/screenshots.yml, which holds the app's screenshot settings
+# and is itself called by testflight.yml after an upload:
+#
+#   on:
+#     workflow_call:
+#       inputs:
+#         version:
+#           type: string
+#           default: ""
+#         mode:            # declared, so a call from TestFlight captures
+#           type: string
+#           default: capture
+#         upload:
+#           type: boolean
+#           default: true
+#     workflow_dispatch:
+#       inputs:
+#         version:
+#           description: App Store version to update (blank = MARKETING_VERSION)
+#           required: false
+#         only:
+#           description: Which platforms
+#           type: choice
+#           default: all
+#           options: [all, iOS, macOS]
+#         mode:
+#           description: Capture new screenshots, or upload the committed ones
+#           type: choice
+#           default: capture
+#           options: [capture, committed]
+#         upload:
+#           description: Upload to App Store Connect (untick to only capture)
+#           type: boolean
+#           default: true
+#     push:
+#       branches: [main]
+#       paths: ["fastlane/screenshots/**", "fastlane/screenshots-mac/**"]
+#   permissions:
+#     contents: read
+#   jobs:
+#     screenshots:
+#       uses: BisMan-Catholic/.github/.github/workflows/app-screenshots.yml@main
+#       with:
+#         version: ${{ inputs.version }}
+#         only: ${{ inputs.only }}
+#         mode: ${{ inputs.mode || (github.event_name == 'push' && 'committed') || 'capture' }}
+#         upload: ${{ inputs.upload != false }}
+#         devices: "medium large ipad"
+#       secrets: inherit
+#
+# capture: runs the screenshot UI tests on the newest simulators (iPhone Pro
+# "medium", iPhone Pro Max "large", 13-inch iPad Pro "ipad", Apple Watch Ultra
+# or 46 mm Series) and on the Mac, attaches the images to the run, and uploads
+# them with `fastlane upload_screenshots`, replacing that version's set.
+# committed: uploads fastlane/screenshots (iOS and Watch) and
+# fastlane/screenshots-mac (Mac) as committed, for hand-edited screenshots.
+#
+# Called from testflight.yml it captures; on a push to the committed
+# screenshots it uploads them as committed.
+#
+# The UI tests name each screenshot with an XCTAttachment ("01-Today"); a name
+# containing "iMessage" goes in the iMessage set, and Mac windows are placed on
+# a 2880x1800 background (scripts/collect_screenshots.py). An empty folder is
+# never uploaded, and a screenshot problem never fails the caller.
+
+name: App screenshots
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: App Store version to update. Blank uses MARKETING_VERSION.
+        type: string
+        default: ""
+      mode:
+        description: capture or committed.
+        type: string
+        default: "capture"
+      upload:
+        description: Upload to App Store Connect.
+        type: boolean
+        default: true
+      only:
+        description: Just iOS (iPhone, iPad, Watch) or macOS. Blank or "all" does both.
+        type: string
+        default: ""
+      project:
+        description: The generated .xcodeproj. Default is <repository name>.xcodeproj.
+        type: string
+        default: ""
+      scheme:
+        description: The iOS app's scheme. Default is the repository name.
+        type: string
+        default: ""
+      ios-tests:
+        description: The iOS screenshot tests (an -only-testing value). Default is <scheme>UITests.
+        type: string
+        default: ""
+      devices:
+        description: iOS simulators, space-separated, from medium, large and ipad. Blank skips iOS.
+        type: string
+        default: "medium large"
+      watch-scheme:
+        description: The Apple Watch scheme whose UI tests take Watch screenshots. Blank skips the Watch.
+        type: string
+        default: ""
+      mac-scheme:
+        description: The Mac scheme whose UI tests take Mac screenshots. Blank skips the Mac.
+        type: string
+        default: ""
+      mac-build-settings:
+        description: Extra build settings for the Mac screenshot tests, for example CODE_SIGN_ENTITLEMENTS=App/macOS/Screenshots.entitlements.
+        type: string
+        default: ""
+      mac-background:
+        description: Top and bottom colors of the Mac screenshot background, "#rrggbb #rrggbb".
+        type: string
+        default: "#2A4BA8 #0E1F55"
+      after-upload:
+        description: >-
+          Extra shell run after the iOS upload (for example a separate iMessage
+          upload). ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and VERSION are set.
+        type: string
+        default: ""
+      runner:
+        description: The macOS runner with Xcode 27.
+        type: string
+        default: "xcode-27"
+    secrets:
+      ASC_KEY_ID:
+        required: false
+      ASC_ISSUER_ID:
+        required: false
+      ASC_KEY_P8:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    name: Screenshots (${{ inputs.mode }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    # Screenshots never fail the run that called them. The images are always
+    # attached to the run, even when the upload doesn't succeed.
+    continue-on-error: true
+    concurrency:
+      group: screenshots-${{ github.repository }}
+      cancel-in-progress: false
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      MODE: ${{ inputs.mode }}
+      ONLY: ${{ inputs.only }}
+      DEVICES: ${{ inputs.devices }}
+      WATCH_SCHEME: ${{ inputs.watch-scheme }}
+      MAC_SCHEME: ${{ inputs.mac-scheme }}
+      MAC_BACKGROUND: ${{ inputs.mac-background }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/checkout@v5
+        with:
+          repository: BisMan-Catholic/.github
+          path: .shared
+
+      - name: Work out what to do
+        id: plan
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          SCHEME: ${{ inputs.scheme }}
+          PROJECT: ${{ inputs.project }}
+          IOS_TESTS: ${{ inputs.ios-tests }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          version="$INPUT_VERSION"
+          if [ -z "$version" ]; then
+            version=$(sed -nE 's/^[[:space:]]+MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | awk 'NR == 1')
+          fi
+          scheme="${SCHEME:-$REPO_NAME}"
+          only=$(echo "${ONLY:-all}" | tr '[:upper:]' '[:lower:]')
+          ios=false; mac=false
+          if [ "$only" != macos ] && { [ -n "$DEVICES" ] || [ -n "$WATCH_SCHEME" ]; }; then ios=true; fi
+          if [ "$only" != ios ] && [ -n "$MAC_SCHEME" ]; then mac=true; fi
+          if [ "$MODE" != capture ] && [ "$MODE" != committed ]; then
+            echo "::error::mode must be capture or committed, not '$MODE'"
+            exit 1
+          fi
+          {
+            echo "VERSION=$version"
+            echo "SCHEME=$scheme"
+            echo "PROJECT=${PROJECT:-$REPO_NAME.xcodeproj}"
+            echo "IOS_TESTS=${IOS_TESTS:-${scheme}UITests}"
+          } >> "$GITHUB_ENV"
+          {
+            echo "ios=$ios"
+            echo "mac=$mac"
+          } >> "$GITHUB_OUTPUT"
+          echo "Screenshots for $version: mode $MODE, iOS $ios, Mac $mac"
+
+      - name: Generate project
+        if: inputs.mode == 'capture'
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+
+      - name: Python tools
+        if: inputs.mode == 'capture'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow
+          echo "PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+
+      - name: iPhone and iPad screenshots
+        if: inputs.mode == 'capture' && steps.plan.outputs.ios == 'true' && inputs.devices != ''
+        timeout-minutes: 50
+        run: |
+          set -o pipefail
+          out="fastlane/screenshots/en-US"
+          rm -rf "${out:?}" && mkdir -p "$out"
+          xcodebuild build-for-testing -project "$PROJECT" -scheme "$SCHEME" \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-ios" \
+            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions || exit 1
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          for label in $DEVICES; do
+            case "$label" in
+              medium) pattern='iPhone \d+ Pro' ;;
+              large) pattern='iPhone \d+ Pro Max' ;;
+              ipad) pattern='iPad Pro 13-inch.*' ;;
+              *) echo "::warning::Unknown device '$label' (use medium, large, ipad)"; continue ;;
+            esac
+            UDID=$(python3 .shared/scripts/pick_simulator.py "$pattern" < "$RUNNER_TEMP/devices.json")
+            if [ -z "$UDID" ]; then echo "::warning::No simulator for $label"; continue; fi
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+            xcrun simctl ui "$UDID" appearance light
+            xcodebuild test-without-building -project "$PROJECT" -scheme "$SCHEME" \
+              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-ios" \
+              -resultBundlePath "$RUNNER_TEMP/$label.xcresult" -only-testing:"$IOS_TESTS" \
+              | xcbeautify --renderer github-actions || echo "::warning::Some screenshot tests failed on $label"
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$label.xcresult" --output-path "$RUNNER_TEMP/$label-att"
+            "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/$label-att" "$label" "$out"
+            xcrun simctl shutdown "$UDID" || true
+          done
+
+      - name: Apple Watch screenshots
+        if: inputs.mode == 'capture' && steps.plan.outputs.ios == 'true' && inputs.watch-scheme != ''
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          mkdir -p fastlane/screenshots/en-US
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          UDID=$(python3 .shared/scripts/pick_simulator.py 'Apple Watch Ultra.*' < "$RUNNER_TEMP/devices.json")
+          if [ -z "$UDID" ]; then
+            UDID=$(python3 .shared/scripts/pick_simulator.py 'Apple Watch Series \d+ \(46mm\)' < "$RUNNER_TEMP/devices.json")
+          fi
+          if [ -z "$UDID" ]; then echo "::warning::No Apple Watch simulator"; exit 0; fi
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild test -project "$PROJECT" -scheme "$WATCH_SCHEME" \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-watch" \
+            -resultBundlePath "$RUNNER_TEMP/watch.xcresult" CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions || echo "::warning::Watch screenshot tests failed"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch.xcresult" --output-path "$RUNNER_TEMP/watch-att"
+          "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/watch-att" watch fastlane/screenshots/en-US
+          xcrun simctl shutdown "$UDID" || true
+
+      - name: Mac screenshots
+        if: inputs.mode == 'capture' && steps.plan.outputs.mac == 'true'
+        timeout-minutes: 30
+        # GitHub-hosted macOS runners allow UI automation. A self-hosted Mac needs
+        # `sudo automationmodetool enable-automationmode-without-authentication` once.
+        env:
+          MAC_SETTINGS: ${{ inputs.mac-build-settings }}
+        run: |
+          set -o pipefail
+          out="fastlane/screenshots-mac/en-US"
+          rm -rf "${out:?}" && mkdir -p "$out"
+          # shellcheck disable=SC2086
+          xcodebuild test -project "$PROJECT" -scheme "$MAC_SCHEME" \
+            -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd-mac" \
+            -resultBundlePath "$RUNNER_TEMP/mac.xcresult" \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= $MAC_SETTINGS \
+            | xcbeautify --renderer github-actions || echo "::warning::Mac screenshot tests failed"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/mac.xcresult" --output-path "$RUNNER_TEMP/mac-att"
+          "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/mac-att" mac "$out"
+
+      - name: List screenshots
+        if: always()
+        run: find fastlane/screenshots fastlane/screenshots-mac -type f 2>/dev/null | sort
+
+      - name: Save screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-store-screenshots-${{ env.VERSION }}
+          path: |
+            fastlane/screenshots
+            fastlane/screenshots-mac
+          if-no-files-found: warn
+
+      - uses: ruby/setup-ruby@v1
+        if: inputs.upload
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Upload iPhone, iPad and Watch screenshots
+        if: inputs.upload && steps.plan.outputs.ios == 'true'
+        run: |
+          # An empty folder would make deliver delete the screenshots already uploaded.
+          if [ -z "$(find fastlane/screenshots -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
+            echo "::warning::No iOS or Watch screenshots to upload"; exit 0
+          fi
+          bundle exec fastlane upload_screenshots platform:ios version:"$VERSION"
+
+      - name: After upload
+        if: inputs.upload && steps.plan.outputs.ios == 'true' && inputs.after-upload != ''
+        env:
+          AFTER: ${{ inputs.after-upload }}
+        run: bash -euo pipefail -c "$AFTER"
+
+      - name: Upload Mac screenshots
+        if: inputs.upload && steps.plan.outputs.mac == 'true'
+        run: |
+          if [ -z "$(find fastlane/screenshots-mac -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
+            echo "::warning::No Mac screenshots to upload"; exit 0
+          fi
+          bundle exec fastlane upload_screenshots platform:osx version:"$VERSION"
