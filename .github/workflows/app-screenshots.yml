@@ -161,9 +161,9 @@ jobs:
       MAC_SCHEME: ${{ inputs.mac-scheme }}
       MAC_BACKGROUND: ${{ inputs.mac-background }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           repository: BisMan-Catholic/.github
           path: .shared
@@ -297,7 +297,7 @@ jobs:
 
       - name: Save screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-store-screenshots-${{ env.VERSION }}
           path: |

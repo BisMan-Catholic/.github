@@ -121,7 +121,7 @@ jobs:
       matrix:
         package: ${{ fromJSON(needs.plan.outputs.packages) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: swift test
         env:
           PACKAGE: ${{ matrix.package }}
@@ -140,7 +140,7 @@ jobs:
       SCHEME: ${{ matrix.scheme }}
       DESTINATION: ${{ matrix.destination }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
@@ -173,7 +173,7 @@ jobs:
 
       - name: Get the shared scripts
         if: inputs.test && matrix.platform == 'iOS'
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: BisMan-Catholic/.github
           path: .shared
