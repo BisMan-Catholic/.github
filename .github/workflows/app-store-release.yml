@@ -127,7 +127,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       LANE_PLATFORM: ${{ matrix.fastlane }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Check the version
         run: |
