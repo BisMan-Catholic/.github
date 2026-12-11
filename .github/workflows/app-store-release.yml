@@ -1,0 +1,112 @@
+# Reusable "App Store release" workflow for every BisMan-Catholic app. Takes a
+# build that's already in TestFlight and submits it for App Review. Called from
+# each repo's .github/workflows/app-store-release.yml, run by hand:
+#
+#   on:
+#     workflow_dispatch:
+#       inputs:
+#         version:
+#           description: Version to release (for example 1.0.0)
+#           required: true
+#         build:
+#           description: Build number from the TestFlight run (blank = latest for that version)
+#           required: false
+#         auto_release:
+#           description: Release automatically as soon as Apple approves it
+#           type: boolean
+#           default: false
+#   permissions:
+#     contents: read
+#   jobs:
+#     submit:
+#       uses: BisMan-Catholic/.github/.github/workflows/app-store-release.yml@main
+#       with:
+#         version: ${{ inputs.version }}
+#         build: ${{ inputs.build }}
+#         auto_release: ${{ inputs.auto_release }}
+#       secrets: inherit
+#
+# The job uses the repository's "app-store" environment. Make Donavan its
+# required reviewer (Settings > Environments) so every submission waits for
+# a final approval. It runs the repo's `fastlane release` lane
+# (templates/repo/fastlane/Fastfile).
+
+name: App Store release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      build:
+        type: string
+        default: ""
+      auto_release:
+        type: boolean
+        default: false
+      runner:
+        description: Any macOS runner; Xcode isn't needed to submit.
+        type: string
+        default: "xcode-27"
+    secrets:
+      ASC_KEY_ID:
+        required: false
+      ASC_ISSUER_ID:
+        required: false
+      ASC_KEY_P8:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: Submit for review
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    environment: app-store
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build }}
+      AUTO_RELEASE: ${{ inputs.auto_release }}
+      APP_NAME: ${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$VERSION' isn't X.Y.Z."
+            exit 1
+          fi
+          if ! grep -Eq "^## \[${VERSION//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}\$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no dated section for ${VERSION}. Release it (draft, publish, TestFlight) first."
+            exit 1
+          fi
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Submit to App Review
+        run: |
+          bundle exec fastlane release \
+            version:"$VERSION" \
+            build:"$BUILD" \
+            auto_release:"$AUTO_RELEASE"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Submitted ${APP_NAME} ${VERSION} for review"
+            if [ "$AUTO_RELEASE" = "true" ]; then
+              echo "It goes live automatically once approved."
+            else
+              echo "Once approved, release it from App Store Connect."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

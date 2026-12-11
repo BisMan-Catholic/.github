@@ -1,0 +1,11 @@
+# Organization-wide issue chooser settings (see bug_report.yml).
+blank_issues_enabled: false
+contact_links:
+  - name: Problems with iCloud, Messages, Health or other Apple software
+    url: https://support.apple.com/
+    about: >-
+      Problems in iOS, macOS or watchOS themselves belong with Apple, and bugs
+      in Apple's software go to Feedback Assistant.
+  - name: Report a security or privacy vulnerability
+    url: https://github.com/BisMan-Catholic/.github/blob/main/SECURITY.md
+    about: Please don't open a public issue for security or privacy problems.

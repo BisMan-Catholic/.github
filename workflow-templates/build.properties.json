@@ -1,0 +1,11 @@
+{
+  "name": "BisMan-Catholic app build",
+  "description": "Builds every target for the simulator with XcodeGen and xcodebuild, with optional unit tests.",
+  "iconName": "octicon device-mobile",
+  "categories": [
+    "Swift"
+  ],
+  "filePatterns": [
+    "^project\\.yml$"
+  ]
+}

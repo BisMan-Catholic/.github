@@ -1,0 +1,11 @@
+{
+  "name": "BisMan-Catholic app validation",
+  "description": "The BisMan-Catholic repository standards check.",
+  "iconName": "octicon checklist",
+  "categories": [
+    "Swift"
+  ],
+  "filePatterns": [
+    "^project\\.yml$"
+  ]
+}

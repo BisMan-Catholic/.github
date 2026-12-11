@@ -1,0 +1,24 @@
+name: TestFlight
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Marketing version (blank = the one in project.yml)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    uses: BisMan-Catholic/.github/.github/workflows/app-testflight.yml@main
+    with:
+      version: ${{ inputs.version }}
+      # Only what differs from the defaults (scheme = repo name, platforms "iOS").
+      # platforms: "iOS macOS"
+      # screenshots: true
+      # screenshot-tests: "SCHEMEUITests/ScreenshotTests"
+    secrets: inherit

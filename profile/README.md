@@ -1,0 +1,56 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/BisMan-Catholic/.github/main/assets/logo.png" width="128" alt="BisMan Catholic logo">
+</p>
+
+<h1 align="center">BisMan Catholic</h1>
+
+<p align="center"><b>Free, private apps for Catholic families, built for iPhone, iPad, Mac and Apple Watch.</b></p>
+
+---
+
+BisMan Catholic is a small development organization making native Apple apps for Catholic life at home: marriage, family, money and faith. Every app is free, collects no data, and keeps everything on your devices and in your own iCloud account.
+
+## What we do
+
+The organization builds apps for Apple platforms, with a strong emphasis on:
+
+- Tools that help husbands and wives do everyday things together, such as budgeting and charting
+- Apps that follow the Church's teaching, written by people who live it
+- Privacy by design: no accounts, no ads, no analytics and no third-party SDKs
+- Apple-native features people already use, such as iCloud sharing, Messages, Siri and Shortcuts, widgets, Apple Health and Apple Wallet
+
+## Apps
+
+| App | What it does | Platforms | Status |
+| --- | --- | --- | --- |
+| [Two Cents](https://github.com/BisMan-Catholic/TwoCents) | A shared monthly budget for couples, inside the app and in your iMessage thread, synced through iCloud. On the App Store as **Two Cents: Couples Budget**. | iPhone · iOS 27+ | App Store |
+| [Cana](https://github.com/BisMan-Catholic/Cana) | Natural Family Planning charting for couples, with Billings, Creighton, Couple to Couple, Sympto-Thermal, Marquette and Boston Cross Check. Apple Health, iCloud sharing between spouses, and sharing a cycle with your provider. | iPhone, iPad, Mac, Apple Watch · 27+ | In development |
+
+## What every app promises
+
+- **Free.** No subscriptions, no in-app purchases and no ads.
+- **Data Not Collected.** Your data lives on your devices and in your iCloud account, and in the accounts of anyone you choose to share with. The developer can't see it.
+- **Made for two.** Where it makes sense, an app is built for a husband and wife to use together, through Apple's own iCloud sharing.
+- **Native.** SwiftUI, on the newest Apple operating systems, using the platform the way Apple intends.
+
+## Technology focus
+
+The apps are written in Swift and SwiftUI with Core Data or SwiftData and CloudKit, and target iOS, iPadOS, macOS and watchOS 27. Projects are generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen), and GitHub Actions builds every change, uploads releases to TestFlight and submits them for App Review.
+
+## About the logo
+
+A gold cross over water, on Marian blue: Christ above the waters of Baptism, which make a Christian and are blessed again in every sacramental marriage. Blue and gold are Our Lady's colors, the same ones the apps' icons use.
+
+## Getting help
+
+Each app's repository has a bug report and a feature request form under **Issues**. Security problems are reported privately; see [SECURITY.md](https://github.com/BisMan-Catholic/.github/blob/main/SECURITY.md).
+
+How the repositories are built, tested and released is written down in [BisMan-Catholic/.github](https://github.com/BisMan-Catholic/.github).
+
+## Learn more
+
+Visit the organization page here:
+
+- https://github.com/BisMan-Catholic
+
+Explore the public repositories to see the apps and how they're made.

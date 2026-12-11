@@ -1,0 +1,54 @@
+name: SCHEME
+
+# ── Set these before generating ──────────────────────────────────────────────
+# DEVELOPMENT_TEAM stays YOUR_TEAM_ID in git: set your own in Xcode, and CI
+# passes the real one from the APPLE_TEAM_ID organization secret. The version
+# lives in MARKETING_VERSION (bumped in the release commit); CI sets
+# CURRENT_PROJECT_VERSION to the workflow run number.
+settings:
+  base:
+    DEVELOPMENT_TEAM: "YOUR_TEAM_ID"
+    APP_BUNDLE_ID: BUNDLEID
+    APP_GROUP_ID: group.BUNDLEID
+    ICLOUD_CONTAINER_ID: iCloud.BUNDLEID
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+options:
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+
+schemes:
+  SCHEME:
+    build:
+      targets:
+        SCHEME: all
+    test:
+      targets:
+        - SCHEMETests
+
+targets:
+  SCHEME:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+    resources:
+      - Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        GENERATE_INFOPLIST_FILE: YES
+
+  SCHEMETests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    dependencies:
+      - target: SCHEME

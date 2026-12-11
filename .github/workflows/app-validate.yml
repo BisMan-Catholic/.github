@@ -1,0 +1,44 @@
+# Reusable "validate" workflow for every BisMan-Catholic app. Called from each
+# repo's .github/workflows/validate.yml:
+#
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     validate:
+#       uses: BisMan-Catholic/.github/.github/workflows/app-validate.yml@main
+#
+# Runs scripts/check_repo.py from this repository's main against the app repo:
+# the shared files, project.yml, CHANGELOG.md, README.md, PRIVACY.md, the
+# privacy manifest and the caller workflows. Errors fail the run; warnings are
+# annotations only. Runs on Linux, so it's quick and free.
+
+name: App validation
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  standards:
+    name: Standards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: app
+      - uses: actions/checkout@v5
+        with:
+          repository: BisMan-Catholic/.github
+          path: .shared
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Check against the BisMan-Catholic standards
+        run: python .shared/scripts/check_repo.py app --github --name "${{ github.event.repository.name }}"

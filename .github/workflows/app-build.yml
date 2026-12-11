@@ -1,0 +1,135 @@
+# Reusable "build" workflow for every BisMan-Catholic app. Called from each
+# repo's .github/workflows/build.yml on every push to main and every pull
+# request:
+#
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#     schedule:
+#       - cron: "17 9 * * 3"
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     build:
+#       uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
+#
+# Generates the project from project.yml with XcodeGen and builds every target
+# of the scheme, plus its tests, for each platform's simulator (and for the Mac).
+# No signing and no secrets, so it runs for pull requests from forks too. With
+# `test: true` it also runs the unit tests (never the screenshot UI tests).
+
+name: App build
+
+on:
+  workflow_call:
+    inputs:
+      scheme:
+        description: Xcode scheme. Default is the repository name.
+        type: string
+        default: ""
+      project:
+        description: The generated .xcodeproj. Default is <scheme>.xcodeproj.
+        type: string
+        default: ""
+      platforms:
+        description: >-
+          Space-separated platforms to build: iOS, macOS, watchOS, visionOS. A
+          watchOS app embedded in the iOS app is built with iOS.
+        type: string
+        default: "iOS"
+      test:
+        description: Also run the unit tests on the newest iPhone simulator.
+        type: boolean
+        default: false
+      skip-testing:
+        description: Space-separated test targets or classes left out of `test`, for example the screenshot UI tests.
+        type: string
+        default: ""
+      runner:
+        description: The macOS runner with Xcode 27.
+        type: string
+        default: "xcode-27"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 40
+    concurrency:
+      group: build-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Work out scheme and project
+        id: names
+        env:
+          SCHEME: ${{ inputs.scheme }}
+          PROJECT: ${{ inputs.project }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          scheme="${SCHEME:-$REPO_NAME}"
+          project="${PROJECT:-$scheme.xcodeproj}"
+          echo "scheme=$scheme" >> "$GITHUB_OUTPUT"
+          echo "project=$project" >> "$GITHUB_OUTPUT"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build for each platform
+        env:
+          SCHEME: ${{ steps.names.outputs.scheme }}
+          PROJECT: ${{ steps.names.outputs.project }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -o pipefail
+          for platform in $PLATFORMS; do
+            case "$platform" in
+              macOS) destination="generic/platform=macOS" ;;
+              *) destination="generic/platform=${platform} Simulator" ;;
+            esac
+            echo "::group::${platform}"
+            xcodebuild build-for-testing \
+              -project "$PROJECT" \
+              -scheme "$SCHEME" \
+              -configuration Debug \
+              -destination "$destination" \
+              CODE_SIGNING_ALLOWED=NO \
+              | xcbeautify --renderer github-actions || exit 1
+            echo "::endgroup::"
+          done
+
+      - name: Get the shared scripts
+        if: inputs.test
+        uses: actions/checkout@v5
+        with:
+          repository: BisMan-Catholic/.github
+          path: .shared
+
+      - name: Unit tests
+        if: inputs.test
+        env:
+          SCHEME: ${{ steps.names.outputs.scheme }}
+          PROJECT: ${{ steps.names.outputs.project }}
+          SKIP: ${{ inputs.skip-testing }}
+        run: |
+          set -o pipefail
+          udid=$(xcrun simctl list devices available -j | python3 .shared/scripts/pick_simulator.py 'iPhone \d+ Pro')
+          if [ -z "$udid" ]; then echo "::error::No iPhone Pro simulator found."; exit 1; fi
+          args=()
+          for t in $SKIP; do args+=("-skip-testing:$t"); done
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "id=$udid" \
+            "${args[@]}" \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions || exit 1

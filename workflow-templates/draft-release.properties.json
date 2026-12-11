@@ -1,0 +1,11 @@
+{
+  "name": "BisMan-Catholic draft release",
+  "description": "Keeps a draft GitHub release for MARKETING_VERSION, with that version's CHANGELOG section as its notes.",
+  "iconName": "octicon tag",
+  "categories": [
+    "Swift"
+  ],
+  "filePatterns": [
+    "^project\\.yml$"
+  ]
+}

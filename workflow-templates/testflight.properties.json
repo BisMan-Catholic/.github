@@ -1,0 +1,11 @@
+{
+  "name": "BisMan-Catholic TestFlight",
+  "description": "Checks the tag, then archives and uploads a signed build to TestFlight. Optional App Store screenshots.",
+  "iconName": "octicon rocket",
+  "categories": [
+    "Swift"
+  ],
+  "filePatterns": [
+    "^project\\.yml$"
+  ]
+}

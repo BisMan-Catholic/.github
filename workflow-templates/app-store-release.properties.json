@@ -1,0 +1,11 @@
+{
+  "name": "BisMan-Catholic App Store release",
+  "description": "Submits a TestFlight build for App Review, after approval on the app-store environment.",
+  "iconName": "octicon package",
+  "categories": [
+    "Swift"
+  ],
+  "filePatterns": [
+    "^project\\.yml$"
+  ]
+}

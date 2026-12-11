@@ -1,0 +1,382 @@
+# Reusable "TestFlight" workflow for every BisMan-Catholic app. Called from each
+# repo's .github/workflows/testflight.yml when a version tag is pushed (which
+# is what publishing a draft release does), or by hand:
+#
+#   on:
+#     push:
+#       tags: ["v*"]
+#     workflow_dispatch:
+#       inputs:
+#         version:
+#           description: Marketing version (blank = the one in project.yml)
+#           required: false
+#   permissions:
+#     contents: read
+#   jobs:
+#     testflight:
+#       uses: BisMan-Catholic/.github/.github/workflows/app-testflight.yml@main
+#       with:
+#         version: ${{ inputs.version }}
+#       secrets: inherit
+#
+# 1. Release check (tags only): the tag matches MARKETING_VERSION in
+#    project.yml, CHANGELOG.md has a dated section for it, and the tagged
+#    commit is on main. If it fails, nothing is uploaded; fix it with a new
+#    patch release, never by moving the tag.
+# 2. Archive and upload, once per platform: a signed Release build, uploaded
+#    to App Store Connect. The build number is the workflow run number, so it
+#    always goes up. Signing is automatic: Xcode uses the App Store Connect API
+#    key to create or fetch the certificate and profiles in the cloud.
+# 3. Screenshots (optional): runs the screenshot UI tests on the newest iPhone
+#    Pro and Pro Max simulators, attaches the images to the run, and replaces
+#    the App Store screenshots with `fastlane upload_screenshots`. It never
+#    fails the run.
+#
+# Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID, set once
+# as BisMan-Catholic organization secrets (see the README).
+
+name: App TestFlight
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Marketing version for a manual run. Blank uses project.yml.
+        type: string
+        default: ""
+      scheme:
+        description: Xcode scheme. Default is the repository name.
+        type: string
+        default: ""
+      project:
+        description: The generated .xcodeproj. Default is <scheme>.xcodeproj.
+        type: string
+        default: ""
+      platforms:
+        description: >-
+          Space-separated platforms to archive and upload (iOS, macOS,
+          visionOS). A watchOS app ships inside the iOS app.
+        type: string
+        default: "iOS"
+      screenshots:
+        description: Capture and upload App Store screenshots.
+        type: boolean
+        default: false
+      screenshot-tests:
+        description: The UI test class that captures them, for example TwoCentsUITests/ScreenshotTests.
+        type: string
+        default: ""
+      after-screenshots:
+        description: >-
+          Extra shell run after the screenshots are uploaded (for example
+          iMessage screenshots). ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and
+          VERSION are set.
+        type: string
+        default: ""
+      runner:
+        description: The macOS runner with Xcode 27.
+        type: string
+        default: "xcode-27"
+    secrets:
+      ASC_KEY_ID:
+        required: false
+      ASC_ISSUER_ID:
+        required: false
+      ASC_KEY_P8:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Release check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      platforms: ${{ steps.version.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Work out version and platforms
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -euo pipefail
+          project_version=$(sed -nE 's/^[[:space:]]+MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | awk 'NR == 1')
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="${INPUT_VERSION:-$project_version}"
+          fi
+          # shellcheck disable=SC2086
+          platforms=$(printf '%s\n' $PLATFORMS | jq -R . | jq -sc .)
+          {
+            echo "version=$version"
+            echo "project_version=$project_version"
+            echo "platforms=$platforms"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version ${version}, platforms ${platforms}"
+
+      - name: Tag, project.yml and CHANGELOG.md agree, and the tag is on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PROJECT_VERSION: ${{ steps.version.outputs.project_version }}
+        run: |
+          set -euo pipefail
+          status=0
+          if [ "$VERSION" != "$PROJECT_VERSION" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match MARKETING_VERSION ${PROJECT_VERSION} in project.yml."
+            status=1
+          fi
+          if ! grep -Eq "^## \[${VERSION//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}\$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no dated '## [${VERSION}] - YYYY-MM-DD' section."
+            status=1
+          fi
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::${GITHUB_REF_NAME} (${GITHUB_SHA}) isn't on main. Releases must be published from main."
+            status=1
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "${GITHUB_REF_NAME} matches project.yml and CHANGELOG.md, and is on main."
+          fi
+          exit "$status"
+
+  upload:
+    name: Archive and upload (${{ matrix.platform }})
+    needs: check
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    concurrency:
+      group: testflight-${{ github.repository }}-${{ matrix.platform }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.check.outputs.platforms) }}
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      VERSION: ${{ needs.check.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for name in ASC_KEY_ID ASC_ISSUER_ID TEAM_ID ASC_KEY_P8; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing secret for $name. Set it as a BisMan-Catholic organization secret and call this workflow with 'secrets: inherit'."
+              exit 1
+            fi
+          done
+
+      - name: Work out scheme and project
+        env:
+          SCHEME: ${{ inputs.scheme }}
+          PROJECT: ${{ inputs.project }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          scheme="${SCHEME:-$REPO_NAME}"
+          {
+            echo "SCHEME=$scheme"
+            echo "PROJECT=${PROJECT:-$scheme.xcodeproj}"
+          } >> "$GITHUB_ENV"
+
+      - name: Write API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY_PATH"
+          echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=${PLATFORM}" \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            | xcbeautify --renderer github-actions || exit 1
+
+      - name: Upload to App Store Connect
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            | xcbeautify --renderer github-actions || exit 1
+
+      - name: Summary
+        run: |
+          {
+            echo "### Uploaded ${SCHEME} ${VERSION} (${BUILD_NUMBER}) for ${PLATFORM}"
+            echo "It appears in TestFlight once Apple finishes processing it (usually 5 to 15 minutes)."
+            echo "To ship it, run **App Store Release** with version \`${VERSION}\` and build \`${BUILD_NUMBER}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "${KEY_PATH:?}"
+
+  screenshots:
+    name: App Store screenshots
+    needs: check
+    if: inputs.screenshots
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 75
+    # A screenshot problem never fails the TestFlight run. The images are
+    # always attached to the run, even when the upload step doesn't succeed.
+    continue-on-error: true
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      VERSION: ${{ needs.check.outputs.version }}
+      TESTS: ${{ inputs.screenshot-tests }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/checkout@v5
+        with:
+          repository: BisMan-Catholic/.github
+          path: .shared
+
+      - name: Work out scheme and project
+        env:
+          SCHEME: ${{ inputs.scheme }}
+          PROJECT: ${{ inputs.project }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ -z "$TESTS" ]; then
+            echo "::error::Set screenshot-tests (for example AppUITests/ScreenshotTests) to capture screenshots."
+            exit 1
+          fi
+          scheme="${SCHEME:-$REPO_NAME}"
+          {
+            echo "SCHEME=$scheme"
+            echo "PROJECT=${PROJECT:-$scheme.xcodeproj}"
+          } >> "$GITHUB_ENV"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build for testing
+        run: |
+          set -o pipefail
+          # Build once for the simulator; each device then runs the tests without rebuilding.
+          xcodebuild build-for-testing \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions || exit 1
+
+      - name: Capture screenshots
+        timeout-minutes: 40
+        run: |
+          set -o pipefail
+          out="fastlane/screenshots/en-US"
+          rm -rf "${out:?}"
+          mkdir -p "$out"
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          for size in medium large; do
+            if [ "$size" = medium ]; then pattern='iPhone \d+ Pro'; else pattern='iPhone \d+ Pro Max'; fi
+            UDID=$(python3 .shared/scripts/pick_simulator.py "$pattern" < "$RUNNER_TEMP/devices.json")
+            if [ -z "$UDID" ]; then echo "::warning::No $size iPhone simulator found"; continue; fi
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+            xcrun simctl ui "$UDID" appearance light
+            xcodebuild test-without-building \
+              -project "$PROJECT" \
+              -scheme "$SCHEME" \
+              -destination "id=$UDID" \
+              -derivedDataPath "$RUNNER_TEMP/dd" \
+              -resultBundlePath "$RUNNER_TEMP/$size.xcresult" \
+              -only-testing:"$TESTS" \
+              | xcbeautify --renderer github-actions || echo "::warning::Some screenshot tests failed on $size"
+            attachments="${RUNNER_TEMP:?}/${size:?}-attachments"
+            rm -rf "$attachments"
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/$size.xcresult" \
+              --output-path "$attachments"
+            python3 .shared/scripts/collect_screenshots.py "$attachments" "$size" "$out"
+            xcrun simctl shutdown "$UDID" || true
+          done
+          find fastlane/screenshots -type f | sort
+
+      - name: Save screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-store-screenshots-${{ needs.check.outputs.version }}
+          path: fastlane/screenshots/en-US
+          if-no-files-found: warn
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Upload to App Store Connect
+        run: bundle exec fastlane upload_screenshots version:"$VERSION"
+
+      - name: After screenshots
+        if: inputs.after-screenshots != ''
+        env:
+          AFTER: ${{ inputs.after-screenshots }}
+        run: bash -euo pipefail -c "$AFTER"

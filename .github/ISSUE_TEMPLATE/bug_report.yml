@@ -1,0 +1,77 @@
+# Organization-wide default bug report form. It applies to every
+# BisMan-Catholic repository that has no .github/ISSUE_TEMPLATE of its own
+# (by design, none do, so every app asks the same questions).
+name: Bug report
+description: Something in this app isn't working right
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thanks for reporting a problem. Please check the
+        [open issues](../issues) first. Never paste your charts, health data,
+        budgets, transactions, email addresses, Apple Account details or invite
+        links. Crop or blur screenshots, and use made-up numbers.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the app
+        2. Tap ...
+        3. ...
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+      description: >-
+        In the App Store (the app's page, Version History) or TestFlight. Add
+        the build number for a TestFlight build.
+      placeholder: "1.2.0 (42)"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - iPhone app
+        - iPad app
+        - Mac app
+        - Apple Watch app
+        - iMessage app
+        - Widget
+        - Siri or Shortcuts
+        - iCloud sharing between people
+        - Apple Health
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      description: Settings > General > About.
+      placeholder: "iPhone 17 Pro, iOS 27.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed from
+      options:
+        - App Store
+        - TestFlight
+        - Built from source
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or screen recording
+      description: Drag them here. Check they show no real personal data.
