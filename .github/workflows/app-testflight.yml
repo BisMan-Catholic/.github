@@ -34,7 +34,10 @@
 #    signed Release build, uploaded to App Store Connect. The build number is
 #    the workflow run number, so it always goes up. Signing is automatic: Xcode
 #    uses the App Store Connect API key to create or fetch the certificate and
-#    profiles in the cloud.
+#    profiles in the cloud. Each fresh runner has to make its own Apple
+#    Development certificate to archive, and the team can only hold a few, so
+#    the job revokes what it made once it's done (the upload itself is
+#    signed with Apple's cloud-managed distribution certificate).
 #
 # Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID, set once
 # as BisMan-Catholic organization secrets (see the README).
@@ -219,6 +222,9 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
+      - name: Note the signing certificates already on this runner
+        run: security find-certificate -a -p > "$RUNNER_TEMP/certs-before.pem" 2>/dev/null || true
+
       - name: Archive
         run: |
           set -o pipefail
@@ -282,6 +288,74 @@ jobs:
             echo "It appears in TestFlight once Apple finishes processing it (usually 5 to 15 minutes)."
             echo "To ship it, run **App Store Release** with version \`${VERSION}\` and build \`${BUILD_NUMBER}\`."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Xcode makes a new Apple Development certificate on every fresh runner,
+      # and Apple refuses new ones once the team reaches its limit ("Your
+      # account has reached the maximum number of certificates"). Revoke the
+      # team's certificates this job added to the runner's keychain, matched
+      # by serial number, so the next run can make its own. Their private keys
+      # die with the runner anyway. Never fails the job.
+      - name: Revoke this job's signing certificates
+        if: always() && env.KEY_PATH != ''
+        continue-on-error: true
+        run: |
+          security find-certificate -a -p > "$RUNNER_TEMP/certs-after.pem" 2>/dev/null || true
+          ruby - "$RUNNER_TEMP/certs-before.pem" "$RUNNER_TEMP/certs-after.pem" <<'RUBY'
+          require "base64"
+          require "json"
+          require "net/http"
+          require "openssl"
+
+          def serials(path)
+            return [] unless File.exist?(path)
+            File.read(path).scan(/-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----/m)
+                .map { |pem| OpenSSL::X509::Certificate.new(pem) }
+                .select { |cert| cert.subject.to_a.any? { |name, value| name == "OU" && value == ENV.fetch("TEAM_ID") } }
+                .map { |cert| cert.serial.to_s(16).upcase.sub(/\A0+/, "") }
+          end
+
+          made = serials(ARGV[1]) - serials(ARGV[0])
+          if made.empty?
+            puts "This job made no new signing certificate."
+            exit 0
+          end
+
+          b64 = ->(s) { Base64.urlsafe_encode64(s, padding: false) }
+          now = Time.now.to_i
+          signing_input = [
+            b64.(JSON.generate(alg: "ES256", kid: ENV.fetch("ASC_KEY_ID"), typ: "JWT")),
+            b64.(JSON.generate(iss: ENV.fetch("ASC_ISSUER_ID"), iat: now, exp: now + 600, aud: "appstoreconnect-v1")),
+          ].join(".")
+          der = OpenSSL::PKey::EC.new(File.read(ENV.fetch("KEY_PATH"))).sign(OpenSSL::Digest.new("SHA256"), signing_input)
+          raw = OpenSSL::ASN1.decode(der).value.map { |n| n.value.to_s(2).rjust(32, "\x00".b) }.join
+          token = "#{signing_input}.#{b64.(raw)}"
+
+          api = Net::HTTP.new("api.appstoreconnect.apple.com", 443)
+          api.use_ssl = true
+          # List the team's certificates and match serials the same way, so a
+          # leading zero or letter case can't hide one.
+          res = api.request(Net::HTTP::Get.new("/v1/certificates?limit=200&fields[certificates]=serialNumber", "Authorization" => "Bearer #{token}"))
+          unless res.is_a?(Net::HTTPSuccess)
+            puts "::warning::Couldn't list the team's certificates (HTTP #{res.code}), so this job's certificate wasn't revoked. Revoke it by hand if certificates run out."
+            exit 0
+          end
+          listed = JSON.parse(res.body).fetch("data", []).to_h do |c|
+            [c.dig("attributes", "serialNumber").to_s.upcase.sub(/\A0+/, ""), c["id"]]
+          end
+          made.each do |serial|
+            id = listed[serial]
+            if id.nil?
+              puts "::warning::Couldn't find this job's certificate (serial #{serial}) in App Store Connect. Revoke it by hand if certificates run out."
+              next
+            end
+            del = api.request(Net::HTTP::Delete.new("/v1/certificates/#{id}", "Authorization" => "Bearer #{token}"))
+            if del.is_a?(Net::HTTPSuccess)
+              puts "Revoked this job's certificate (serial #{serial})."
+            else
+              puts "::warning::Couldn't revoke this job's certificate (serial #{serial}, HTTP #{del.code}). Revoke it by hand if certificates run out."
+            end
+          end
+          RUBY
 
       - name: Remove API key
         if: always()
