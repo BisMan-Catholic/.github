@@ -79,9 +79,29 @@ class CheckRepoTest(unittest.TestCase):
         self.edit("project.yml", '"YOUR_TEAM_ID"', '"AB12CD34EF"')
         self.assertIn("DEVELOPMENT_TEAM", self.messages())
 
-    def test_old_deployment_target(self) -> None:
-        self.edit("project.yml", 'iOS: "27.0"', 'iOS: "18.0"')
-        self.assertIn("deployment target 18.0", self.messages())
+    def test_old_deployment_target_warns(self) -> None:
+        self.edit("project.yml", 'iOS: "27.0"', 'iOS: "17.0"')
+        report = self.run_check()
+        self.assertEqual(report.errors, [])
+        self.assertTrue(any("deployment target 17.0" in m for _, m in report.warnings))
+
+    def test_project_in_a_subfolder(self) -> None:
+        (self.repo / "ios").mkdir()
+        (self.repo / "project.yml").rename(self.repo / "ios" / "project.yml")
+        self.assertIn("project.yml: missing", self.messages())
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = check_repo.check(self.repo, project_dir="ios")
+        self.assertEqual(report.errors, [])
+
+    def test_repo_specific_workflow(self) -> None:
+        deploy = self.repo / ".github" / "workflows" / "deploy.yml"
+        deploy.write_text("name: Deploy\non: push\n", encoding="utf-8")
+        self.assertTrue(any("deploy.yml" in p for p, _ in self.run_check().warnings))
+        deploy.write_text(
+            "# Repo-specific: deploys the server\nname: Deploy\non: push\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_check().warnings, [])
 
     def test_caller_without_shared_workflow(self) -> None:
         self.edit(
@@ -117,7 +137,9 @@ class CheckRepoTest(unittest.TestCase):
 
     def test_shared_block_drift(self) -> None:
         self.edit("CLAUDE.md", "Ask Donavan before every push.", "Push whenever.")
-        self.assertIn("shared rules block differs", self.messages())
+        report = self.run_check()
+        self.assertEqual(report.errors, [])
+        self.assertTrue(any("out of date" in m for _, m in report.warnings))
 
     def test_readme_section_missing(self) -> None:
         self.edit("README.md", "## Requirements", "## Needs")
@@ -176,15 +198,26 @@ class CheckRepoTest(unittest.TestCase):
         self.assertEqual(report.errors, [])
         self.assertTrue(any("isn't dated yet" in m for _, m in report.warnings))
 
-    def test_undated_older_release_fails(self) -> None:
+    def test_undated_stacked_releases_warn(self) -> None:
         self.edit(
             "CHANGELOG.md",
             "## [0.1.0] - 2026-12-01",
-            "## [0.2.0] - 2026-12-02\n\n### Fixed\n- x\n\n## [0.1.0] - Unreleased",
+            "## [0.2.0] - Unreleased\n\n### Fixed\n- x\n\n## [0.1.0] - Unreleased",
+        )
+        self.edit(
+            "CHANGELOG.md",
+            "[0.1.0]: ",
+            "[0.2.0]: https://github.com/BisMan-Catholic/Sample/releases/tag/v0.2.0\n[0.1.0]: ",
         )
         self.edit(
             "project.yml", 'MARKETING_VERSION: "0.1.0"', 'MARKETING_VERSION: "0.2.0"'
         )
+        report = self.run_check()
+        self.assertEqual(report.errors, [])
+        self.assertEqual(sum("isn't dated yet" in m for _, m in report.warnings), 2)
+
+    def test_bad_date_fails(self) -> None:
+        self.edit("CHANGELOG.md", "## [0.1.0] - 2026-12-01", "## [0.1.0] - soon")
         self.assertIn("[0.1.0] should be", self.messages())
 
 

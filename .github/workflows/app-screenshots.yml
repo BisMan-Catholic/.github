@@ -51,8 +51,8 @@
 #       secrets: inherit
 #
 # capture: runs the screenshot UI tests on the newest simulators (iPhone Pro
-# "medium", iPhone Pro Max "large", 13-inch iPad Pro "ipad", Apple Watch Ultra
-# or 46 mm Series) and on the Mac, attaches the images to the run, and uploads
+# "medium", iPhone Pro Max "large", 13-inch iPad Pro "ipad", iPhone Duo "duo",
+# Apple Watch Ultra or 46 mm Series) and on the Mac, attaches the images to the run, and uploads
 # them with `fastlane upload_screenshots`, replacing that version's set.
 # committed: uploads fastlane/screenshots (iOS and Watch) and
 # fastlane/screenshots-mac (Mac) as committed, for hand-edited screenshots.
@@ -62,8 +62,12 @@
 #
 # The UI tests name each screenshot with an XCTAttachment ("01-Today"); a name
 # containing "iMessage" goes in the iMessage set, and Mac windows are placed on
-# a 2880x1800 background (scripts/collect_screenshots.py). An empty folder is
-# never uploaded, and a screenshot problem never fails the caller.
+# a 2880x1800 background (scripts/collect_screenshots.py). iPhone Duo shots go
+# to fastlane/screenshots-duo and custom product page shots (named "cpp-...")
+# to fastlane/custom-product-pages; both are attached to the run but not
+# uploaded with the rest. An empty folder is never uploaded, and a screenshot
+# problem never fails the caller. fastlane/ is always at the top of the
+# repository, even when the app is in a working-directory.
 
 name: App screenshots
 
@@ -86,12 +90,16 @@ on:
         description: Just iOS (iPhone, iPad, Watch) or macOS. Blank or "all" does both.
         type: string
         default: ""
+      working-directory:
+        description: The folder with project.yml, when the app isn't at the top of the repository (for example ios).
+        type: string
+        default: "."
       project:
-        description: The generated .xcodeproj. Default is <repository name>.xcodeproj.
+        description: The generated .xcodeproj, in working-directory. Default is <repository name>.xcodeproj.
         type: string
         default: ""
       scheme:
-        description: The iOS app's scheme. Default is the repository name.
+        description: The scheme with the iOS screenshot tests. Default is the repository name.
         type: string
         default: ""
       ios-tests:
@@ -99,7 +107,7 @@ on:
         type: string
         default: ""
       devices:
-        description: iOS simulators, space-separated, from medium, large and ipad. Blank skips iOS.
+        description: iOS simulators, space-separated, from medium, large, ipad and duo. Blank skips iOS.
         type: string
         default: "medium large"
       watch-scheme:
@@ -175,11 +183,12 @@ jobs:
           SCHEME: ${{ inputs.scheme }}
           PROJECT: ${{ inputs.project }}
           IOS_TESTS: ${{ inputs.ios-tests }}
+          APP_DIR: ${{ inputs.working-directory }}
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
           version="$INPUT_VERSION"
           if [ -z "$version" ]; then
-            version=$(sed -nE 's/^[[:space:]]+MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | awk 'NR == 1')
+            version=$(sed -nE 's/^[[:space:]]+MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' "$APP_DIR/project.yml" | awk 'NR == 1')
           fi
           scheme="${SCHEME:-$REPO_NAME}"
           only=$(echo "${ONLY:-all}" | tr '[:upper:]' '[:lower:]')
@@ -193,7 +202,8 @@ jobs:
           {
             echo "VERSION=$version"
             echo "SCHEME=$scheme"
-            echo "PROJECT=${PROJECT:-$REPO_NAME.xcodeproj}"
+            echo "PROJECT=$APP_DIR/${PROJECT:-$REPO_NAME.xcodeproj}"
+            echo "APP_DIR=$APP_DIR"
             echo "IOS_TESTS=${IOS_TESTS:-${scheme}UITests}"
           } >> "$GITHUB_ENV"
           {
@@ -206,7 +216,7 @@ jobs:
         if: inputs.mode == 'capture'
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate
+          (cd "$APP_DIR" && xcodegen generate)
 
       - name: Python tools
         if: inputs.mode == 'capture'
@@ -221,7 +231,8 @@ jobs:
         run: |
           set -o pipefail
           out="fastlane/screenshots/en-US"
-          rm -rf "${out:?}" && mkdir -p "$out"
+          rm -rf "${out:?}" fastlane/screenshots-duo fastlane/custom-product-pages
+          mkdir -p "$out"
           xcodebuild build-for-testing -project "$PROJECT" -scheme "$SCHEME" \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-ios" \
             CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions || exit 1
@@ -231,8 +242,11 @@ jobs:
               medium) pattern='iPhone \d+ Pro' ;;
               large) pattern='iPhone \d+ Pro Max' ;;
               ipad) pattern='iPad Pro 13-inch.*' ;;
-              *) echo "::warning::Unknown device '$label' (use medium, large, ipad)"; continue ;;
+              duo) pattern='iPhone Duo.*' ;;
+              *) echo "::warning::Unknown device '$label' (use medium, large, ipad, duo)"; continue ;;
             esac
+            folder="$out"
+            if [ "$label" = duo ]; then folder=fastlane/screenshots-duo; fi
             UDID=$(python3 .shared/scripts/pick_simulator.py "$pattern" < "$RUNNER_TEMP/devices.json")
             if [ -z "$UDID" ]; then echo "::warning::No simulator for $label"; continue; fi
             xcrun simctl boot "$UDID" || true
@@ -245,7 +259,7 @@ jobs:
               -resultBundlePath "$RUNNER_TEMP/$label.xcresult" -only-testing:"$IOS_TESTS" \
               | xcbeautify --renderer github-actions || echo "::warning::Some screenshot tests failed on $label"
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$label.xcresult" --output-path "$RUNNER_TEMP/$label-att"
-            "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/$label-att" "$label" "$out"
+            "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/$label-att" "$label" "$folder"
             xcrun simctl shutdown "$UDID" || true
           done
 
@@ -293,7 +307,7 @@ jobs:
 
       - name: List screenshots
         if: always()
-        run: find fastlane/screenshots fastlane/screenshots-mac -type f 2>/dev/null | sort
+        run: find fastlane/screenshots fastlane/screenshots-mac fastlane/screenshots-duo fastlane/custom-product-pages -type f 2>/dev/null | sort
 
       - name: Save screenshots
         if: always()
@@ -303,6 +317,8 @@ jobs:
           path: |
             fastlane/screenshots
             fastlane/screenshots-mac
+            fastlane/screenshots-duo
+            fastlane/custom-product-pages
           if-no-files-found: warn
 
       - uses: ruby/setup-ruby@v1

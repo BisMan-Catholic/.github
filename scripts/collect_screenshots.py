@@ -11,6 +11,9 @@ fastlane deliver works out the display size from the pixels.
 
 - A name containing "iMessage" goes in an "iMessage" subfolder, which deliver
   uploads to the iMessage app section.
+- A name starting "cpp-" is a custom product page shot: it goes to
+  fastlane/custom-product-pages, out of deliver's reach (skipped for DEVICE
+  "duo", since product pages use the iPhone and iPad sizes).
 - With DEVICE "mac" (or a name starting "mac-"), each window capture is centered on a 2880x1800 background,
   since the Mac App Store only accepts a few exact sizes. The background is a
   vertical gradient between the two colors in MAC_BACKGROUND ("#rrggbb
@@ -106,7 +109,15 @@ def main():
         # "01-Today_0_1A2B....png" -> "01-Today"
         stem = os.path.splitext(human)[0]
         name = re.split(r"_\d+_", stem)[0] or os.path.splitext(exported)[0]
-        folder = os.path.join(out, "iMessage") if "imessage" in name.lower() else out
+        if name.startswith("cpp-"):
+            if device == "duo":
+                continue
+            fastlane = os.path.dirname(os.path.dirname(os.path.abspath(out)))
+            folder = os.path.join(fastlane, "custom-product-pages")
+        elif "imessage" in name.lower():
+            folder = os.path.join(out, "iMessage")
+        else:
+            folder = out
         os.makedirs(folder, exist_ok=True)
         target = os.path.join(folder, f"{device}-{name}.jpg")
         source = os.path.join(src, exported)

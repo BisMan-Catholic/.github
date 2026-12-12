@@ -72,15 +72,23 @@ App Store Connect `.p8` key, and a real Team ID in `project.yml`
 Retired and reported as errors: per-repository issue and PR templates,
 `.github/release.yml`, per-repository `CONTRIBUTING.md`, `SECURITY.md` and
 `SUPPORT.md` (the organization defaults here apply), and the old `ci.yml`
-workflow. Any other workflow file gets a warning, and a caller may call only
-shared workflows (and its own `screenshots.yml`), with no steps of its own.
+workflow. Any other workflow file gets a warning unless its first lines say
+`# Repo-specific: <why>` (a server deploy, a roster sync, custom product
+pages), and a caller may call only shared workflows (and its own
+`screenshots.yml`), with no steps of its own.
 An app's own setup (identifiers, the CloudKit schema, review notes) can live
 in `docs/RELEASING.md`; the shared steps are below.
 
 ### Platforms and versions
 
-- Every app targets the newest major OS only: iOS, iPadOS, macOS, watchOS
-  and visionOS **27**. A deployment target below 27 is an error.
+- The apps target the newest major OS only: iOS, iPadOS, macOS, watchOS
+  and visionOS **27**. An app for a wider audience (such as CathedralKnights,
+  for every council member's phone) may support older versions; the checker
+  warns, and the app's `CLAUDE.md` says why.
+- When the app isn't at the top of its repository (CathedralKnights keeps it
+  in `ios/`, next to its server), every shared workflow takes
+  `working-directory: ios`; `fastlane/`, the docs and `.github/` stay at the
+  top.
 - Builds run on the `xcode-27` macOS runner (the `runner` input changes it;
   see One-time setup).
 - Swift and SwiftUI; data in Core Data or SwiftData with CloudKit. Core Data
@@ -97,9 +105,12 @@ The caller passes only what differs from the defaults:
 | Input | Default | Use |
 | --- | --- | --- |
 | `targets` | `<repo> iOS` | One `Scheme Platform` line per scheme to build (`iOS`, `macOS`, `watchOS`, `visionOS`), each in its own job. |
-| `project` | `<repo>.xcodeproj` | The generated project. |
+| `working-directory` | `.` | The folder with `project.yml`. |
+| `project` | `<repo>.xcodeproj` | The generated project, in `working-directory`. |
+| `build-settings` | | Extra build settings for every build and test, as on the command line, for example `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) FINANCEKIT'`. |
 | `swift-packages` | | Swift package paths to `swift test`, on Linux (`swift-image`, default `swift:6.2`) and macOS. |
-| `test` | `false` | Also run each iOS scheme's tests on the newest iPhone Pro simulator. |
+| `test` | `false` | Also run each iOS scheme's tests on the newest iPhone Pro simulator (with the newest crash report if they fail). |
+| `test-only` | | Test targets or classes to run, for example `TwoCentsTests`; blank runs all of the scheme's tests. |
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
 | `runner` | `xcode-27` | The macOS runner. |
 
@@ -155,10 +166,26 @@ under `Changed`.
 | Input | Default | Use |
 | --- | --- | --- |
 | `version` | `MARKETING_VERSION` | Pass `${{ inputs.version }}` for manual runs; ignored for tags. |
-| `targets` | `<repo> iOS` | One `Scheme Platform` line per app to upload (`iOS`, `macOS`, `visionOS`). watchOS ships inside the iOS app. |
+| `targets` | `<repo> iOS` | One `Scheme Platform` line per app to upload (`iOS`, `macOS`, `visionOS`). watchOS ships inside the iOS app. A third word, `optional`, lets that upload fail without failing the run. |
 | `only` | | One platform, for a manual run's choice; blank or `all` uploads every target. |
 | `embedded-watch-app` | `false` | Fail the iOS upload if the archive has no Apple Watch app inside. |
-| `project`, `runner` | as for Build | |
+| `archive-signing` | `ad-hoc` | See Signing below. |
+| `working-directory`, `project`, `runner` | as for Build | |
+
+#### Signing
+
+By default the archive is signed ad hoc, with its entitlements, and needs no
+certificate; the upload step signs it with Apple's cloud-managed
+distribution certificate and the profiles it fetches with the API key. This
+is how Two Cents has always shipped. No Apple Development certificate is
+made, so the iOS and Mac jobs can't race for one ("You already have a current
+Development certificate or a pending certificate request"), the team never
+runs out of certificates, and Apple sends no certificate emails.
+
+`archive-signing: automatic` lets Xcode sign the archive instead. Each fresh
+runner then makes an Apple Development certificate, unless the repository's
+optional `SIGNING_CERTIFICATES_P12` and `SIGNING_CERTIFICATES_PASSWORD`
+secrets hold a saved one, and the job revokes what it made when it's done.
 
 Its `version` output is the version uploaded, for the screenshots job.
 
@@ -174,14 +201,17 @@ and is called by `testflight.yml` after an upload.
 | `upload` | `true` | Untick to only capture; the images are always attached to the run. |
 | `only` | | `iOS` (iPhone, iPad, Watch) or `macOS`; blank does both. |
 | `scheme`, `ios-tests` | `<repo>`, `<scheme>UITests` | The iOS app and its screenshot tests. |
-| `devices` | `medium large` | iOS simulators: `medium` (iPhone Pro), `large` (iPhone Pro Max), `ipad` (13-inch iPad Pro). Blank skips iOS. |
+| `devices` | `medium large` | iOS simulators: `medium` (iPhone Pro), `large` (iPhone Pro Max), `ipad` (13-inch iPad Pro), `duo` (iPhone Duo, saved to `fastlane/screenshots-duo`). Blank skips iOS. |
 | `watch-scheme` | | The Watch scheme whose UI tests take Watch screenshots. |
 | `mac-scheme`, `mac-build-settings` | | The Mac scheme whose UI tests take Mac screenshots, and extra build settings for them. |
 | `mac-background` | `#2A4BA8 #0E1F55` | Gradient behind each Mac window on the 2880x1800 canvas. |
 | `after-upload` | | Extra shell after the iOS upload, such as iMessage screenshots. |
 
 The UI tests name each screenshot with an `XCTAttachment` (`01-Today`); a name
-containing `iMessage` goes in the iMessage set. Screenshot mode should use
+containing `iMessage` goes in the iMessage set, and one starting `cpp-` is a
+custom product page shot, saved to `fastlane/custom-product-pages` and
+attached to the run (Two Cents' repo-specific Custom Product Pages workflow
+uploads them). Screenshot mode should use
 demo data with no iCloud or Health. An empty folder is never uploaded (it
 would delete the set in App Store Connect), and a screenshot problem never
 fails the caller.

@@ -21,6 +21,11 @@ name: App validation
 
 on:
   workflow_call:
+    inputs:
+      working-directory:
+        description: The folder with project.yml, when the app isn't at the top of the repository (for example ios).
+        type: string
+        default: "."
 
 permissions:
   contents: read
@@ -41,4 +46,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Check against the BisMan-Catholic standards
-        run: python .shared/scripts/check_repo.py app --github --name "${{ github.event.repository.name }}"
+        env:
+          APP_DIR: ${{ inputs.working-directory }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: python .shared/scripts/check_repo.py app --github --name "$REPO_NAME" --project-dir "$APP_DIR"

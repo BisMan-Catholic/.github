@@ -2,7 +2,11 @@
 """Check a BisMan-Catholic app repo against the shared standards.
 
 Usage:
-    python scripts/check_repo.py PATH_TO_REPO [--github] [--name REPO]
+    python scripts/check_repo.py PATH_TO_REPO [--github] [--name REPO] [--project-dir DIR]
+
+--project-dir is the folder (inside the repo) with project.yml, for an app that
+isn't at the top of its repository. Everything else (fastlane/, docs,
+.github/) is always at the top.
 
 Run it from a checkout of BisMan-Catholic/.github (CI does this in the
 "standards" job of app-validate.yml). It needs only the Python standard library.
@@ -27,6 +31,12 @@ ORG = "BisMan-Catholic"
 OLD_ORG = "bisman-automations"
 OWNER = "@donavanbecker"
 MIN_OS = 27
+
+# A workflow that isn't a shared caller, such as a server deploy, is accepted
+# when its first lines say so with this marker and why.
+REPO_SPECIFIC = "# Repo-specific:"
+
+PROJECT_DIR = ""  # set by check(): "" or "ios/"
 TEAM_PLACEHOLDER = "YOUR_TEAM_ID"
 
 HERE = Path(__file__).resolve().parent.parent
@@ -68,7 +78,7 @@ REQUIRED_FILES = [
     "README.md",
     "fastlane/Appfile",
     "fastlane/Fastfile",
-    "project.yml",
+    "PROJECT_DIR/project.yml",
 ]
 
 # Replaced by the organization-wide defaults in BisMan-Catholic/.github.
@@ -132,6 +142,7 @@ def walk(repo: Path):
 
 def check_layout(repo: Path, report: Report) -> None:
     for rel in REQUIRED_FILES:
+        rel = rel.replace("PROJECT_DIR/", PROJECT_DIR)
         if not (repo / rel).is_file():
             report.error(rel, "missing (start from templates/repo)")
     for rel in RETIRED_FILES:
@@ -213,12 +224,14 @@ def check_workflows(repo: Path, report: Report) -> None:
             )
     for name in sorted(present - set(CALLERS) - set(OPTIONAL_CALLERS)):
         rel = f".github/workflows/{name}"
+        head = "\n".join((read(repo, rel) or "").splitlines()[:5])
         if name in RETIRED_WORKFLOWS:
             report.error(rel, "retired: replaced by the shared callers")
-        else:
+        elif REPO_SPECIFIC not in head:
             report.warning(
                 rel,
-                f"not a standard caller; move it into {ORG}/.github or explain it in CLAUDE.md",
+                f"not a standard caller; move it into {ORG}/.github, or start it with "
+                f"'{REPO_SPECIFIC} <why>' if only this repo needs it",
             )
 
 
@@ -233,40 +246,40 @@ def project_settings(text: str) -> dict[str, str]:
 
 
 def check_project(repo: Path, report: Report) -> str | None:
-    text = read(repo, "project.yml")
+    spec = PROJECT_DIR + "project.yml"
+    text = read(repo, spec)
     if text is None:
         return None
     settings = project_settings(text)
 
     version = settings.get("MARKETING_VERSION")
     if not version:
-        report.error(
-            "project.yml", "no MARKETING_VERSION (the app's version lives there)"
-        )
+        report.error(spec, "no MARKETING_VERSION (the app's version lives there)")
     elif not SEMVER.match(version):
-        report.error("project.yml", f"MARKETING_VERSION '{version}' isn't X.Y.Z")
+        report.error(spec, f"MARKETING_VERSION '{version}' isn't X.Y.Z")
         version = None
 
     for match in re.finditer(r"^\s+DEVELOPMENT_TEAM:\s*\"?([^\"\s#]*)", text, re.M):
         team = match.group(1)
         if team and team != TEAM_PLACEHOLDER and not team.startswith("$("):
             report.error(
-                "project.yml",
+                spec,
                 f'DEVELOPMENT_TEAM should be "{TEAM_PLACEHOLDER}" in git; CI passes the real one',
             )
 
     targets = re.search(r"^\s*deploymentTarget:\s*\n((?:\s+\w+:.*\n?)+)", text, re.M)
     if not targets:
-        report.warning("project.yml", "no options.deploymentTarget")
+        report.warning(spec, "no options.deploymentTarget")
     else:
         for os_name, value in re.findall(
             r"^\s+(\w+):\s*\"?([\d.]+)", targets.group(1), re.M
         ):
             major = int(value.split(".")[0])
             if major < MIN_OS:
-                report.error(
-                    "project.yml",
-                    f"{os_name} deployment target {value}: every app targets {MIN_OS}.0 or newer",
+                report.warning(
+                    spec,
+                    f"{os_name} deployment target {value}: the apps target {MIN_OS}.0; "
+                    "say in CLAUDE.md why this one supports older versions",
                 )
 
     bundle = settings.get("APP_BUNDLE_ID")
@@ -301,7 +314,7 @@ def check_changelog(repo: Path, report: Report, version: str | None, name: str) 
             continue
         if not SEMVER.match(ver):
             report.error(rel, f"[{ver}] isn't X.Y.Z")
-        if rest == " - Unreleased" and ver == version:
+        if rest == " - Unreleased":
             report.warning(
                 rel,
                 f"[{ver}] isn't dated yet: put the date in the release commit "
@@ -358,9 +371,11 @@ def check_docs(repo: Path, report: Report) -> None:
                 start : end + len("<!-- END BisMan-Catholic shared rules -->")
             ]
             if block.strip() != shared:
-                report.error(
+                # A warning, so changing the shared rules doesn't fail every
+                # open branch at once; copy the new block in on the next change.
+                report.warning(
                     "CLAUDE.md",
-                    "the shared rules block differs from templates/CLAUDE.shared.md",
+                    "the shared rules block is out of date: copy templates/CLAUDE.shared.md",
                 )
             elif claude[end:].strip() != "<!-- END BisMan-Catholic shared rules -->":
                 report.warning(
@@ -382,7 +397,13 @@ def check_docs(repo: Path, report: Report) -> None:
         if re.search(rf"github\.com/{OLD_ORG}/", privacy, re.I):
             report.warning("PRIVACY.md", f"contact link still points at {OLD_ORG}")
 
-    for rel in ("README.md", "CHANGELOG.md", "CLAUDE.md", "PRIVACY.md", "project.yml"):
+    for rel in (
+        "README.md",
+        "CHANGELOG.md",
+        "CLAUDE.md",
+        "PRIVACY.md",
+        PROJECT_DIR + "project.yml",
+    ):
         text = read(repo, rel) or ""
         for placeholder in ("NAME", "REPO", "SCHEME", "BUNDLEID", "YYYY-MM-DD"):
             if re.search(rf"(?<![A-Za-z_]){placeholder}(?![A-Za-z_])", text) and not (
@@ -391,7 +412,13 @@ def check_docs(repo: Path, report: Report) -> None:
                 report.error(rel, f"template placeholder {placeholder} not replaced")
 
 
-def check(repo: Path, github: bool = False, name: str | None = None) -> Report:
+def check(
+    repo: Path, github: bool = False, name: str | None = None, project_dir: str = "."
+) -> Report:
+    global PROJECT_DIR
+    PROJECT_DIR = (
+        "" if project_dir.strip("/") in ("", ".") else project_dir.strip("/") + "/"
+    )
     report = Report(github)
     name = name or repo.resolve().name
     check_layout(repo, report)
@@ -413,8 +440,13 @@ def main() -> int:
     parser.add_argument(
         "--name", help="the repository's name on GitHub (default: folder name)"
     )
+    parser.add_argument(
+        "--project-dir",
+        default=".",
+        help="the folder with project.yml (default: the top)",
+    )
     args = parser.parse_args()
-    report = check(args.repo, args.github, args.name)
+    report = check(args.repo, args.github, args.name, args.project_dir)
     print(f"{len(report.errors)} error(s), {len(report.warnings)} warning(s)")
     return 1 if report.errors else 0
 

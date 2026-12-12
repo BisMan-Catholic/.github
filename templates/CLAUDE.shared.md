@@ -59,9 +59,15 @@
 - The App Store Connect API key and Team ID are organization secrets
   (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`), passed with
   `secrets: inherit`. Never write them, or a `.p8` file, into the repo.
-- Every app targets the newest major OS (27) only. Raising the minimum means
-  changing `project.yml`, the README's badge and Requirements, and a
-  CHANGELOG entry together.
+- A workflow only this repo needs (a server deploy, a data sync) starts with
+  `# Repo-specific: <why>`. Everything else is a shared caller.
+- TestFlight archives are signed ad hoc and signed for the App Store at
+  upload, so no Apple Development certificate is made. Don't switch a repo
+  to `archive-signing: automatic` without a reason.
+- The apps target the newest major OS (27) only, unless this repo's notes
+  above say why it supports older ones. Changing the minimum means changing
+  `project.yml`, the README's badge and Requirements, and a CHANGELOG entry
+  together.
 
 ### Before saying work is done
 

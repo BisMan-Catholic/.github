@@ -52,7 +52,7 @@ jobs:
       version: ${{ inputs.version }}
       only: ${{ inputs.only }}
       mode: ${{ inputs.mode || (github.event_name == 'push' && 'committed') || 'capture' }}
-      upload: ${{ inputs.upload != false }}
+      upload: ${{ github.event_name == 'push' || inputs.upload }}
       # The app's screenshot settings; see app-screenshots.yml for all of them.
       devices: "medium large"
       # watch-scheme: SCHEMEWatch

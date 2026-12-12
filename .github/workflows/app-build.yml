@@ -23,8 +23,8 @@
 # with its tests, for its platform's simulator (or for the Mac), one job per
 # scheme. No signing and no secrets, so it runs for pull requests from forks
 # too. Swift packages listed in `swift-packages` are tested on Linux and macOS.
-# With `test: true` each iOS scheme's tests also run on the newest iPhone
-# Pro simulator.
+# With `test: true` each iOS scheme's tests also run on the newest iPhone Pro
+# simulator, and the newest crash report is shown if they fail.
 
 name: App build
 
@@ -37,12 +37,20 @@ on:
           visionOS). Blank builds the scheme named after the repository for iOS.
         type: string
         default: ""
+      working-directory:
+        description: The folder with project.yml, when the app isn't at the top of the repository (for example ios).
+        type: string
+        default: "."
       project:
-        description: The generated .xcodeproj. Default is <repository name>.xcodeproj.
+        description: The generated .xcodeproj, in working-directory. Default is <repository name>.xcodeproj.
+        type: string
+        default: ""
+      build-settings:
+        description: Extra build settings for every build and test, written as on the command line, for example SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) FINANCEKIT'.
         type: string
         default: ""
       swift-packages:
-        description: Space-separated Swift package paths to `swift test`, on Linux and macOS.
+        description: Space-separated Swift package paths (from the top of the repository) to `swift test`, on Linux and macOS.
         type: string
         default: ""
       swift-image:
@@ -53,6 +61,10 @@ on:
         description: Also run each iOS scheme's tests on the newest iPhone Pro simulator.
         type: boolean
         default: false
+      test-only:
+        description: Space-separated test targets or classes to run (blank runs all the scheme's tests), for example TwoCentsTests.
+        type: string
+        default: ""
       skip-testing:
         description: Space-separated test targets or classes left out of `test`, for example the screenshot UI tests.
         type: string
@@ -96,9 +108,10 @@ jobs:
               lines = [[repo, "iOS"]]
           include = []
           for parts in lines:
-              if len(parts) != 2 or parts[1] not in ("iOS", "macOS", "watchOS", "visionOS"):
+              # A third word ("optional") only matters to TestFlight; Build always builds it.
+              if len(parts) not in (2, 3) or parts[1] not in ("iOS", "macOS", "watchOS", "visionOS"):
                   raise SystemExit(f"::error::Bad targets line {' '.join(parts)!r}: use 'Scheme Platform'")
-              scheme, platform = parts
+              scheme, platform = parts[:2]
               destination = "generic/platform=macOS" if platform == "macOS" else f"generic/platform={platform} Simulator"
               include.append({"scheme": scheme, "platform": platform, "destination": destination})
           include[0]["first"] = True
@@ -139,8 +152,17 @@ jobs:
       PROJECT: ${{ needs.plan.outputs.project }}
       SCHEME: ${{ matrix.scheme }}
       DESTINATION: ${{ matrix.destination }}
+      SETTINGS: ${{ inputs.build-settings }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Show Xcode and SDKs
+        run: |
+          xcodebuild -version
+          echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version), macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
@@ -150,6 +172,7 @@ jobs:
 
       - name: Package tests (macOS)
         if: matrix.first && needs.plan.outputs.packages != '[]'
+        working-directory: .
         env:
           PACKAGES: ${{ inputs.swift-packages }}
         run: |
@@ -162,6 +185,8 @@ jobs:
       - name: Build app and tests
         run: |
           set -o pipefail
+          # Extra build settings are split the way the shell would, quotes and all.
+          eval "settings=($SETTINGS)"
           xcodebuild build-for-testing \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
@@ -169,6 +194,7 @@ jobs:
             -destination "$DESTINATION" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO \
+            "${settings[@]}" \
             | xcbeautify --renderer github-actions || exit 1
 
       - name: Get the shared scripts
@@ -181,17 +207,27 @@ jobs:
       - name: Unit tests
         if: inputs.test && matrix.platform == 'iOS'
         env:
+          ONLY: ${{ inputs.test-only }}
           SKIP: ${{ inputs.skip-testing }}
         run: |
           set -o pipefail
-          udid=$(xcrun simctl list devices available -j | python3 .shared/scripts/pick_simulator.py 'iPhone \d+ Pro')
+          udid=$(xcrun simctl list devices available -j | python3 "$GITHUB_WORKSPACE/.shared/scripts/pick_simulator.py" 'iPhone \d+ Pro')
           if [ -z "$udid" ]; then echo "::error::No iPhone Pro simulator found."; exit 1; fi
           args=()
+          for t in $ONLY; do args+=("-only-testing:$t"); done
           for t in $SKIP; do args+=("-skip-testing:$t"); done
+          eval "settings=($SETTINGS)"
           xcodebuild test-without-building \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
             -destination "id=$udid" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             "${args[@]}" \
-            | xcbeautify --renderer github-actions || exit 1
+            "${settings[@]}" \
+            | xcbeautify --renderer github-actions || {
+              echo "::group::Newest crash report"
+              report=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1)
+              if [ -n "$report" ]; then head -120 "$report"; else echo "No crash report found"; fi
+              echo "::endgroup::"
+              exit 1
+            }
