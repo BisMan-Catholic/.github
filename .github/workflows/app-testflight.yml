@@ -293,9 +293,9 @@ jobs:
             # Signed ad hoc (entitlements included), so no certificate is needed;
             # the export below signs it with Apple's cloud-managed distribution
             # certificate.
-            signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER=)
+            sign_args=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER=)
           elif [ "$SIGNING" = automatic ]; then
-            signing=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
+            sign_args=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
               -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
               CODE_SIGN_STYLE=Automatic)
           else
@@ -308,7 +308,7 @@ jobs:
             -configuration Release \
             -destination "generic/platform=${PLATFORM}" \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            "${signing[@]}" \
+            "${sign_args[@]}" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
