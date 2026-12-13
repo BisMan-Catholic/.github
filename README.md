@@ -21,13 +21,13 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/app-validate.yml`](.github/workflows/app-validate.yml) | Reusable validation: the standards check (`scripts/check_repo.py`), on Linux. |
 | [`.github/workflows/app-draft-release.yml`](.github/workflows/app-draft-release.yml) | Reusable draft release: keeps a DRAFT release for `MARKETING_VERSION`. Never publishes, never tags. |
 | [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload each scheme (iOS, Mac, visionOS). |
-| [`.github/workflows/app-screenshots.yml`](.github/workflows/app-screenshots.yml) | Reusable screenshots: UI-test screenshots on iPhone, iPad, Apple Watch and Mac, uploaded to App Store Connect. |
+| [`.github/workflows/app-screenshots.yml`](.github/workflows/app-screenshots.yml) | Reusable screenshots: UI-test screenshots on iPhone, iPad, Apple Watch and Mac, uploaded to App Store Connect when that version exists there and can still change (otherwise skipped with a warning). |
 | [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform, behind the `app-store` environment. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
 | [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE), [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) | Organization-wide issue forms and pull request template. GitHub uses them for every repository that has none of its own. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`SUPPORT.md`](SUPPORT.md) | Organization-wide community health files, used the same way. |
 | [`scripts/check_repo.py`](scripts/check_repo.py) | The standards checker (Python standard library only). |
-| [`scripts/pick_simulator.py`](scripts/pick_simulator.py), [`scripts/collect_screenshots.py`](scripts/collect_screenshots.py) | Helpers the shared workflows check out: pick the newest simulator, and turn UI test attachments into App Store screenshots. |
+| [`scripts/pick_simulator.py`](scripts/pick_simulator.py), [`scripts/collect_screenshots.py`](scripts/collect_screenshots.py), [`scripts/asc_version_state.py`](scripts/asc_version_state.py) | Helpers the shared workflows check out: pick the newest simulator, turn UI test attachments into App Store screenshots, and check that the App Store version can still take screenshots before uploading. |
 | [`templates/repo/`](templates/repo) | The files a new app repository starts from. |
 | [`templates/CLAUDE.shared.md`](templates/CLAUDE.shared.md) | The shared rules block at the end of every repository's `CLAUDE.md`. |
 | [`workflow-templates/`](workflow-templates) | The caller workflows as organization starter workflows (**Actions → New workflow**). |
