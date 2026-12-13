@@ -65,7 +65,9 @@
 # a 2880x1800 background (scripts/collect_screenshots.py). iPhone Duo shots go
 # to fastlane/screenshots-duo and custom product page shots (named "cpp-...")
 # to fastlane/custom-product-pages; both are attached to the run but not
-# uploaded with the rest. An empty folder is never uploaded, and a screenshot
+# uploaded with the rest. Screenshots go only to a version that exists in App
+# Store Connect and can still change; otherwise the upload is skipped with a
+# warning. An empty folder is never uploaded, and a screenshot
 # problem never fails the caller. fastlane/ is always at the top of the
 # repository, even when the app is in a working-directory.
 
@@ -327,8 +329,47 @@ jobs:
           ruby-version: "3.4"
           bundler-cache: true
 
+      # deliver uploads to whichever version it finds: with no editable version
+      # for VERSION it picks the one in review or on sale and fails trying to
+      # replace its screenshots. So upload only to a version that exists and can
+      # still change, and otherwise warn and skip.
+      - name: Check the App Store version
+        id: asc
+        if: inputs.upload
+        env:
+          PLAN_IOS: ${{ steps.plan.outputs.ios }}
+          PLAN_MAC: ${{ steps.plan.outputs.mac }}
+        run: |
+          ios=false; mac=false
+          bundle_id=$(sed -nE 's/^[[:space:]]*app_identifier\(["'"'"']([^"'"'"']+)["'"'"']\).*/\1/p' fastlane/Appfile 2>/dev/null | head -1)
+          if [ -z "$bundle_id" ]; then
+            echo "::warning::No app_identifier in fastlane/Appfile, so no screenshots are uploaded"
+          else
+            python3 -m venv "$RUNNER_TEMP/asc-check"
+            "$RUNNER_TEMP/asc-check/bin/pip" install --quiet pyjwt cryptography requests
+            check() {
+              local platform=$1 label=$2 state
+              if ! state=$("$RUNNER_TEMP/asc-check/bin/python" .shared/scripts/asc_version_state.py "$bundle_id" "$VERSION" "$platform"); then
+                echo "::warning::Couldn't look up $label version $VERSION in App Store Connect, so its screenshots aren't uploaded"
+                return 1
+              fi
+              case "$state" in
+                editable) return 0 ;;
+                missing) echo "::warning::App Store Connect has no $label version $VERSION yet, so its screenshots aren't uploaded. Add the version, then run Screenshots again" ;;
+                *) echo "::warning::$label version $VERSION is ${state#locked }, so its screenshots can't change and aren't uploaded" ;;
+              esac
+              return 1
+            }
+            if [ "$PLAN_IOS" = true ] && check IOS iOS; then ios=true; fi
+            if [ "$PLAN_MAC" = true ] && check MAC_OS macOS; then mac=true; fi
+          fi
+          {
+            echo "ios=$ios"
+            echo "mac=$mac"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Upload iPhone, iPad and Watch screenshots
-        if: inputs.upload && steps.plan.outputs.ios == 'true'
+        if: inputs.upload && steps.asc.outputs.ios == 'true'
         run: |
           # An empty folder would make deliver delete the screenshots already uploaded.
           if [ -z "$(find fastlane/screenshots -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
@@ -337,13 +378,13 @@ jobs:
           bundle exec fastlane upload_screenshots platform:ios version:"$VERSION"
 
       - name: After upload
-        if: inputs.upload && steps.plan.outputs.ios == 'true' && inputs.after-upload != ''
+        if: inputs.upload && steps.asc.outputs.ios == 'true' && inputs.after-upload != ''
         env:
           AFTER: ${{ inputs.after-upload }}
         run: bash -euo pipefail -c "$AFTER"
 
       - name: Upload Mac screenshots
-        if: inputs.upload && steps.plan.outputs.mac == 'true'
+        if: inputs.upload && steps.asc.outputs.mac == 'true'
         run: |
           if [ -z "$(find fastlane/screenshots-mac -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
             echo "::warning::No Mac screenshots to upload"; exit 0
