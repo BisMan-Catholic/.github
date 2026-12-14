@@ -18,10 +18,10 @@
 #    tagged commit is on main. If it fails, nothing is uploaded; fix it with a
 #    new patch release, never by moving the tag.
 # 2. Builds the release bundle signed with the upload key (Google Play signs
-#    it again with the app signing key it keeps) and uploads it to the
-#    internal testing track as a draft. The version code is the workflow run
-#    number, so it always goes up. Moving a build to closed or production
-#    testing stays a step in Play Console.
+#    it again with the app signing key it keeps), saves the AAB as a 30-day
+#    workflow artifact, then uploads it to the internal testing track as a
+#    draft. The version code is the workflow run number, so it always goes up.
+#    Moving a build to closed or production testing stays a step in Play Console.
 #
 # Organization secrets it needs:
 #   PLAY_UPLOAD_KEYSTORE           the upload keystore (.jks), base64
@@ -139,6 +139,14 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$CK_UPLOAD_KEYSTORE"
           ./gradlew ":$MODULE:bundleRelease" -PckVersionCode="$GITHUB_RUN_NUMBER"
           rm -f "$CK_UPLOAD_KEYSTORE"
+
+      - name: Keep signed release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-release-aab-${{ github.run_number }}
+          path: ${{ env.MODULE }}/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
 
       - uses: ruby/setup-ruby@v1
         with:
