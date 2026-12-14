@@ -1,0 +1,91 @@
+# Reusable "build" workflow for BisMan-Catholic Android apps. Called from each
+# Android repo's .github/workflows/build.yml on every push to main and every
+# pull request:
+#
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     build:
+#       uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
+#
+# Runs the unit tests and Android lint, then builds the debug APK and an
+# unsigned release bundle (with R8), so a broken release build shows up before
+# it reaches Google Play. No signing and no secrets, so it runs for pull
+# requests from forks too. The Android SDK on the runner downloads whatever
+# compileSdk the app needs.
+
+name: Android build
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The folder with settings.gradle.kts, when the app isn't at the top of the repository.
+        type: string
+        default: "."
+      module:
+        description: The app module to build.
+        type: string
+        default: "app"
+      java-version:
+        description: The JDK that runs Gradle.
+        type: string
+        default: "21"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      MODULE: ${{ inputs.module }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Unit tests
+        run: ./gradlew test --stacktrace -PckVersionCode="$GITHUB_RUN_NUMBER"
+
+      - name: Lint
+        run: ./gradlew ":$MODULE:lintDebug" -PckVersionCode="$GITHUB_RUN_NUMBER"
+
+      - name: Build debug APK and release bundle
+        run: ./gradlew ":$MODULE:assembleDebug" ":$MODULE:bundleRelease" -PckVersionCode="$GITHUB_RUN_NUMBER"
+
+      - name: Keep test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            ${{ inputs.working-directory }}/**/build/reports/
+            ${{ inputs.working-directory }}/**/build/test-results/
+          retention-days: 7
+
+      - name: Keep the debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-apk
+          path: ${{ inputs.working-directory }}/${{ inputs.module }}/build/outputs/apk/debug/*.apk
+          retention-days: 14
