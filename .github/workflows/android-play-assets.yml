@@ -1,0 +1,107 @@
+# Reusable workflow for Android Google Play listing assets. Called from each
+# Android app repo's thin play-assets.yml workflow:
+#
+#   on:
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     assets:
+#       uses: BisMan-Catholic/.github/.github/workflows/android-play-assets.yml@main
+#       with:
+#         module: app
+#         application-id: com.example.app
+#
+# Generates the 512x512 app icon and 1024x500 feature graphic, then runs the
+# app's screenshot instrumentation test on a Pixel emulator using only its
+# synthetic screenshot fixture. It attaches the images to the workflow run;
+# it never uploads to Google Play and needs no secrets.
+
+name: Android Play assets
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The folder with settings.gradle.kts, when the Android app isn't at the repository root.
+        type: string
+        default: "."
+      module:
+        description: The Android app module.
+        type: string
+        default: "app"
+      application-id:
+        description: The app id used to pull the generated emulator screenshots.
+        type: string
+        required: true
+      java-version:
+        description: The JDK that runs Gradle.
+        type: string
+        default: "21"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-play-assets-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  assets:
+    name: Generate Play listing assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      MODULE: ${{ inputs.module }}
+      APPLICATION_ID: ${{ inputs.application-id }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Set up graphics tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-dejavu-core
+          python3 -m venv "$RUNNER_TEMP/graphics"
+          "$RUNNER_TEMP/graphics/bin/pip" install --quiet Pillow
+
+      - name: Generate app icon and feature graphic
+        run: |
+          "$RUNNER_TEMP/graphics/bin/python" scripts/generate_play_store_graphics.py --output-dir play-store-assets
+
+      - name: Capture app screenshots
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            cd "$GITHUB_WORKSPACE/$WORKING_DIRECTORY"
+            ./gradlew ":$MODULE:connectedDebugAndroidTest" -PckVersionCode="$GITHUB_RUN_NUMBER"
+            mkdir -p play-store-assets/screenshots
+            adb pull "/sdcard/Android/data/$APPLICATION_ID/files/play-store-screenshots" \
+              "$GITHUB_WORKSPACE/$WORKING_DIRECTORY/play-store-assets/screenshots"
+
+      - name: Keep listing assets
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: google-play-assets-${{ github.run_number }}
+          path: |
+            ${{ inputs.working-directory }}/play-store-assets/
+            ${{ inputs.working-directory }}/${{ inputs.module }}/build/reports/androidTests/connected/
+          if-no-files-found: error
+          retention-days: 14
