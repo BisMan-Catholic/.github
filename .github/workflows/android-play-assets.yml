@@ -13,9 +13,9 @@
 #         application-id: com.example.app
 #
 # Generates the 512x512 app icon and 1024x500 feature graphic, then runs the
-# app's screenshot instrumentation test on a Pixel emulator using only its
-# synthetic screenshot fixture. It attaches the images to the workflow run;
-# it never uploads to Google Play and needs no secrets.
+# app's screenshot instrumentation test on phone, tablet, and foldable AVDs
+# using only its synthetic screenshot fixture. It validates Play's screenshot
+# bounds and attaches the assets to the run; it never uploads to Google Play.
 
 name: Android Play assets
 
@@ -49,8 +49,8 @@ concurrency:
 jobs:
   assets:
     name: Generate Play listing assets
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: macos-latest
+    timeout-minutes: 90
     env:
       WORKING_DIRECTORY: ${{ inputs.working-directory }}
       MODULE: ${{ inputs.module }}
@@ -68,10 +68,25 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      - name: Set Android SDK path
+        run: |
+          echo "ANDROID_HOME=$HOME/Library/Android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/Library/Android/sdk" >> "$GITHUB_ENV"
+
+      - name: Install Android CLI
+        run: |
+          case "$(uname -m)" in
+            arm64) platform=darwin_arm64 ;;
+            x86_64) platform=darwin_x86_64 ;;
+            *) echo "::error::Unsupported macOS architecture: $(uname -m)"; exit 1 ;;
+          esac
+          curl -fsSL "https://dl.google.com/android/cli/latest/$platform/android" -o "$RUNNER_TEMP/android"
+          chmod +x "$RUNNER_TEMP/android"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/android" --no-metrics --sdk="$ANDROID_HOME" emulator create --list-profiles
+
       - name: Set up graphics tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-dejavu-core
           python3 -m venv "$RUNNER_TEMP/graphics"
           "$RUNNER_TEMP/graphics/bin/pip" install --quiet Pillow
 
@@ -79,23 +94,12 @@ jobs:
         run: |
           "$RUNNER_TEMP/graphics/bin/python" scripts/generate_play_store_graphics.py --output-dir play-store-assets
 
-      - name: Capture app screenshots
-        uses: ReactiveCircus/android-emulator-runner@v2
+      - name: Capture and validate screenshots
         env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_7_pro
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          disable-animations: true
-          script: |
-            cd "$GITHUB_WORKSPACE/$WORKING_DIRECTORY"
-            ./gradlew ":$MODULE:connectedDebugAndroidTest" -PckVersionCode="$GITHUB_RUN_NUMBER"
-            mkdir -p play-store-assets/screenshots
-            adb pull "/sdcard/Android/data/$APPLICATION_ID/files/play-store-screenshots" \
-              "$GITHUB_WORKSPACE/$WORKING_DIRECTORY/play-store-assets/screenshots"
+          ANDROID_CLI: ${{ runner.temp }}/android
+        run: |
+          bash scripts/capture_play_store_screenshots.sh play-store-assets
+          "$RUNNER_TEMP/graphics/bin/python" scripts/validate_play_store_screenshots.py --assets-dir play-store-assets
 
       - name: Keep listing assets
         if: always()
