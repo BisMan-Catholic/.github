@@ -274,6 +274,7 @@ organization secrets too:
 | `PLAY_UPLOAD_KEY_ALIAS` | The upload key's alias |
 | `PLAY_UPLOAD_KEY_PASSWORD` | The upload key's password |
 | `PLAY_SERVICE_ACCOUNT_JSON` | The JSON key of a Google Cloud service account invited in Play Console (**Users and permissions**) with release access to the app |
+| `GOOGLE_SERVICES_JSON` | Optional, a secret in the app's own repo: the app's Firebase `google-services.json`, for apps that receive push notifications. Written into the app module before the build. |
 
 Make the upload key once with `keytool -genkeypair -v -keystore upload.jks
 -alias upload -keyalg RSA -keysize 2048 -validity 10000`, and turn on Play App
