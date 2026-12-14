@@ -23,6 +23,8 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload each scheme (iOS, Mac, visionOS). |
 | [`.github/workflows/app-screenshots.yml`](.github/workflows/app-screenshots.yml) | Reusable screenshots: UI-test screenshots on iPhone, iPad, Apple Watch and Mac, uploaded to App Store Connect when that version exists there and can still change (otherwise skipped with a warning). |
 | [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform, behind the `app-store` environment. |
+| [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build: unit tests, Android lint, a debug APK and an unsigned release bundle. No secrets. |
+| [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
 | [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE), [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) | Organization-wide issue forms and pull request template. GitHub uses them for every repository that has none of its own. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`SUPPORT.md`](SUPPORT.md) | Organization-wide community health files, used the same way. |
@@ -259,6 +261,26 @@ Create the key in App Store Connect under **Users and Access → Integrations �
 App Store Connect API → Team Keys** with the **Admin** role (Xcode uses it to
 create certificates and profiles in the cloud). Apple lets you download the
 `.p8` once.
+
+### Google Play secrets (Android apps)
+
+Android apps upload to Google Play with `android-play.yml`. Add these as
+organization secrets too:
+
+| Secret | Value |
+| --- | --- |
+| `PLAY_UPLOAD_KEYSTORE` | The upload keystore (`.jks`), base64-encoded (`base64 -i upload.jks`) |
+| `PLAY_UPLOAD_KEYSTORE_PASSWORD` | The keystore's password |
+| `PLAY_UPLOAD_KEY_ALIAS` | The upload key's alias |
+| `PLAY_UPLOAD_KEY_PASSWORD` | The upload key's password |
+| `PLAY_SERVICE_ACCOUNT_JSON` | The JSON key of a Google Cloud service account invited in Play Console (**Users and permissions**) with release access to the app |
+
+Make the upload key once with `keytool -genkeypair -v -keystore upload.jks
+-alias upload -keyalg RSA -keysize 2048 -validity 10000`, and turn on Play App
+Signing when you create the app, so Google keeps the app signing key and a lost
+upload key can be replaced. Keep the keystore out of every repository. Google
+Play needs the first bundle uploaded by hand in Play Console; the workflow
+uploads every one after it.
 
 ### macOS runner
 
