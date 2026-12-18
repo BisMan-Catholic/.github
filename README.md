@@ -204,6 +204,7 @@ and is called by `testflight.yml` after an upload.
 | `only` | | `iOS` (iPhone, iPad, Watch) or `macOS`; blank does both. |
 | `scheme`, `ios-tests` | `<repo>`, `<scheme>UITests` | The iOS app and its screenshot tests. |
 | `devices` | `medium large` | iOS simulators: `medium` (iPhone Pro), `large` (iPhone Pro Max), `ipad` (13-inch iPad Pro), `duo` (iPhone Duo, saved to `fastlane/screenshots-duo`). Blank skips iOS. |
+| `device-minutes` | `25` | The longest each iOS simulator may take. One that runs out is stopped and the next one starts, and that run doesn't upload iPhone and iPad screenshots. |
 | `watch-scheme` | | The Watch scheme whose UI tests take Watch screenshots. |
 | `mac-scheme`, `mac-build-settings` | | The Mac scheme whose UI tests take Mac screenshots, and extra build settings for them. |
 | `mac-background` | `#2A4BA8 #0E1F55` | Gradient behind each Mac window on the 2880x1800 canvas. |
@@ -216,7 +217,9 @@ attached to the run (Two Cents' repo-specific Custom Product Pages workflow
 uploads them). Screenshot mode should use
 demo data with no iCloud or Health. An empty folder is never uploaded (it
 would delete the set in App Store Connect), and a screenshot problem never
-fails the caller.
+fails the caller. The Watch and Mac screenshots still run when the iPhone and
+iPad step fails, and each platform is uploaded only when all its screenshots
+finished.
 
 ### App Store Release inputs (`app-store-release.yml`)
 
