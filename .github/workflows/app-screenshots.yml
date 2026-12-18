@@ -68,7 +68,10 @@
 # uploaded with the rest. Screenshots go only to a version that exists in App
 # Store Connect and can still change; otherwise the upload is skipped with a
 # warning. An empty folder is never uploaded, and a screenshot
-# problem never fails the caller. fastlane/ is always at the top of the
+# problem never fails the caller. Each iOS simulator gets device-minutes (25)
+# before it's stopped and the next one starts; the Watch and Mac still run
+# after an iOS failure, and a platform whose screenshots didn't all finish
+# isn't uploaded. fastlane/ is always at the top of the
 # repository, even when the app is in a working-directory.
 
 name: App screenshots
@@ -112,6 +115,13 @@ on:
         description: iOS simulators, space-separated, from medium, large, ipad and duo. Blank skips iOS.
         type: string
         default: "medium large"
+      device-minutes:
+        description: >-
+          The longest each iOS simulator's screenshot tests may run, in minutes.
+          A device that runs out is stopped and the next one starts, and the
+          iPhone and iPad screenshots aren't uploaded that run.
+        type: number
+        default: 25
       watch-scheme:
         description: The Apple Watch scheme whose UI tests take Watch screenshots. Blank skips the Watch.
         type: string
@@ -153,7 +163,7 @@ jobs:
   screenshots:
     name: Screenshots (${{ inputs.mode }})
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     # Screenshots never fail the run that called them. The images are always
     # attached to the run, even when the upload doesn't succeed.
     continue-on-error: true
@@ -227,9 +237,17 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow
           echo "PY=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
 
+      # Each device has its own time limit (device-minutes), so one that hangs
+      # doesn't use up the others' time; the step limit only catches a stuck build.
+      # When a device runs out of time, "complete" is false and the iPhone and iPad
+      # screenshots aren't uploaded, so a partial set never replaces the
+      # one in App Store Connect. Failed tests only warn, as before.
       - name: iPhone and iPad screenshots
+        id: ios
         if: inputs.mode == 'capture' && steps.plan.outputs.ios == 'true' && inputs.devices != ''
-        timeout-minutes: 50
+        timeout-minutes: 150
+        env:
+          DEVICE_MINUTES: ${{ inputs.device-minutes }}
         run: |
           set -o pipefail
           out="fastlane/screenshots/en-US"
@@ -239,6 +257,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-ios" \
             CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions || exit 1
           xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          complete=true
           for label in $DEVICES; do
             case "$label" in
               medium) pattern='iPhone \d+ Pro' ;;
@@ -250,23 +269,56 @@ jobs:
             folder="$out"
             if [ "$label" = duo ]; then folder=fastlane/screenshots-duo; fi
             UDID=$(python3 .shared/scripts/pick_simulator.py "$pattern" < "$RUNNER_TEMP/devices.json")
-            if [ -z "$UDID" ]; then echo "::warning::No simulator for $label"; continue; fi
+            if [ -z "$UDID" ]; then
+              echo "::warning::No simulator for $label"
+              # iPhone Duo shots aren't uploaded, so a missing one doesn't hold the upload back.
+              if [ "$label" != duo ]; then complete=false; fi
+              continue
+            fi
             xcrun simctl boot "$UDID" || true
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
             xcrun simctl ui "$UDID" appearance light
-            xcodebuild test-without-building -project "$PROJECT" -scheme "$SCHEME" \
-              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-ios" \
-              -resultBundlePath "$RUNNER_TEMP/$label.xcresult" -only-testing:"$IOS_TESTS" \
-              | xcbeautify --renderer github-actions || echo "::warning::Some screenshot tests failed on $label"
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$label.xcresult" --output-path "$RUNNER_TEMP/$label-att"
-            "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/$label-att" "$label" "$folder"
+            # Run the tests in their own process group, and stop the whole group
+            # (xcodebuild and xcbeautify) if they're still going after the limit.
+            timed_out="$RUNNER_TEMP/$label.timed-out"
+            set -m
+            (
+              xcodebuild test-without-building -project "$PROJECT" -scheme "$SCHEME" \
+                -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-ios" \
+                -resultBundlePath "$RUNNER_TEMP/$label.xcresult" -only-testing:"$IOS_TESTS" \
+                | xcbeautify --renderer github-actions
+            ) &
+            tests=$!
+            (sleep $((DEVICE_MINUTES * 60)) && touch "$timed_out" && kill -TERM -- "-$tests" 2>/dev/null) &
+            watchdog=$!
+            set +m
+            if ! wait "$tests"; then
+              if [ -e "$timed_out" ]; then
+                echo "::warning::Screenshots on $label stopped after $DEVICE_MINUTES minutes"
+                if [ "$label" != duo ]; then complete=false; fi
+              else
+                echo "::warning::Some screenshot tests failed on $label"
+              fi
+            fi
+            kill -TERM -- "-$watchdog" 2>/dev/null || true
+            # Keep whatever this device took, even after a timeout, for the run's artifact.
+            if xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$label.xcresult" --output-path "$RUNNER_TEMP/$label-att"; then
+              "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/$label-att" "$label" "$folder" \
+                || { echo "::warning::Couldn't collect the screenshots from $label"; if [ "$label" != duo ]; then complete=false; fi; }
+            else
+              echo "::warning::Couldn't read the test results from $label"
+              if [ "$label" != duo ]; then complete=false; fi
+            fi
             xcrun simctl shutdown "$UDID" || true
           done
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
 
+      # The Watch and Mac steps run even when an earlier screenshot step failed.
       - name: Apple Watch screenshots
-        if: inputs.mode == 'capture' && steps.plan.outputs.ios == 'true' && inputs.watch-scheme != ''
+        id: watch
+        if: ${{ !cancelled() && inputs.mode == 'capture' && steps.plan.outputs.ios == 'true' && inputs.watch-scheme != '' }}
         timeout-minutes: 30
         run: |
           set -o pipefail
@@ -288,7 +340,8 @@ jobs:
           xcrun simctl shutdown "$UDID" || true
 
       - name: Mac screenshots
-        if: inputs.mode == 'capture' && steps.plan.outputs.mac == 'true'
+        id: mac
+        if: ${{ !cancelled() && inputs.mode == 'capture' && steps.plan.outputs.mac == 'true' }}
         timeout-minutes: 30
         # GitHub-hosted macOS runners allow UI automation. A self-hosted Mac needs
         # `sudo automationmodetool enable-automationmode-without-authentication` once.
@@ -324,7 +377,7 @@ jobs:
           if-no-files-found: warn
 
       - uses: ruby/setup-ruby@v1
-        if: inputs.upload
+        if: ${{ !cancelled() && inputs.upload }}
         with:
           ruby-version: "3.4"
           bundler-cache: true
@@ -335,7 +388,7 @@ jobs:
       # still change, and otherwise warn and skip.
       - name: Check the App Store version
         id: asc
-        if: inputs.upload
+        if: ${{ !cancelled() && inputs.upload }}
         env:
           PLAN_IOS: ${{ steps.plan.outputs.ios }}
           PLAN_MAC: ${{ steps.plan.outputs.mac }}
@@ -368,8 +421,13 @@ jobs:
             echo "mac=$mac"
           } >> "$GITHUB_OUTPUT"
 
+      # Each platform uploads only when its own screenshot steps finished: a
+      # failed or timed-out step would leave a partial set.
       - name: Upload iPhone, iPad and Watch screenshots
-        if: inputs.upload && steps.asc.outputs.ios == 'true'
+        if: >-
+          ${{ !cancelled() && inputs.upload && steps.asc.outputs.ios == 'true'
+          && steps.ios.outcome != 'failure' && steps.ios.outputs.complete != 'false'
+          && steps.watch.outcome != 'failure' }}
         run: |
           # An empty folder would make deliver delete the screenshots already uploaded.
           if [ -z "$(find fastlane/screenshots -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
@@ -378,13 +436,16 @@ jobs:
           bundle exec fastlane upload_screenshots platform:ios version:"$VERSION"
 
       - name: After upload
-        if: inputs.upload && steps.asc.outputs.ios == 'true' && inputs.after-upload != ''
+        if: >-
+          ${{ !cancelled() && inputs.upload && steps.asc.outputs.ios == 'true' && inputs.after-upload != ''
+          && steps.ios.outcome != 'failure' && steps.ios.outputs.complete != 'false'
+          && steps.watch.outcome != 'failure' }}
         env:
           AFTER: ${{ inputs.after-upload }}
         run: bash -euo pipefail -c "$AFTER"
 
       - name: Upload Mac screenshots
-        if: inputs.upload && steps.asc.outputs.mac == 'true'
+        if: ${{ !cancelled() && inputs.upload && steps.asc.outputs.mac == 'true' && steps.mac.outcome != 'failure' }}
         run: |
           if [ -z "$(find fastlane/screenshots-mac -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
             echo "::warning::No Mac screenshots to upload"; exit 0
