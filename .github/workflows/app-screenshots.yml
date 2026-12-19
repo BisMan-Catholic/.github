@@ -1,5 +1,5 @@
 # Reusable "screenshots" workflow for every BisMan-Catholic app: App Store
-# screenshots for iPhone, iPad, Apple Watch and Mac. Called from each repo's
+# screenshots for iPhone, iPad, Apple Watch, Mac and Apple TV. Called from each repo's
 # .github/workflows/screenshots.yml, which holds the app's screenshot settings
 # and is itself called by testflight.yml after an upload:
 #
@@ -24,7 +24,7 @@
 #           description: Which platforms
 #           type: choice
 #           default: all
-#           options: [all, iOS, macOS]
+#           options: [all, iOS, macOS, tvOS]
 #         mode:
 #           description: Capture new screenshots, or upload the committed ones
 #           type: choice
@@ -36,7 +36,7 @@
 #           default: true
 #     push:
 #       branches: [main]
-#       paths: ["fastlane/screenshots/**", "fastlane/screenshots-mac/**"]
+#       paths: ["fastlane/screenshots/**", "fastlane/screenshots-mac/**", "fastlane/screenshots-tv/**"]
 #   permissions:
 #     contents: read
 #   jobs:
@@ -52,10 +52,12 @@
 #
 # capture: runs the screenshot UI tests on the newest simulators (iPhone Pro
 # "medium", iPhone Pro Max "large", 13-inch iPad Pro "ipad", iPhone Duo "duo",
-# Apple Watch Ultra or 46 mm Series) and on the Mac, attaches the images to the run, and uploads
-# them with `fastlane upload_screenshots`, replacing that version's set.
-# committed: uploads fastlane/screenshots (iOS and Watch) and
-# fastlane/screenshots-mac (Mac) as committed, for hand-edited screenshots.
+# Apple Watch Ultra or 46 mm Series, Apple TV 4K) and on the Mac, attaches the
+# images to the run, and uploads them with `fastlane upload_screenshots`,
+# replacing that version's set.
+# committed: uploads fastlane/screenshots (iOS and Watch),
+# fastlane/screenshots-mac (Mac) and fastlane/screenshots-tv (Apple TV) as
+# committed, for hand-edited screenshots.
 #
 # Called from testflight.yml it captures; on a push to the committed
 # screenshots it uploads them as committed.
@@ -92,7 +94,7 @@ on:
         type: boolean
         default: true
       only:
-        description: Just iOS (iPhone, iPad, Watch) or macOS. Blank or "all" does both.
+        description: Just iOS (iPhone, iPad, Watch), macOS or tvOS. Blank or "all" does all.
         type: string
         default: ""
       working-directory:
@@ -138,6 +140,10 @@ on:
         description: Top and bottom colors of the Mac screenshot background, "#rrggbb #rrggbb".
         type: string
         default: "#2A4BA8 #0E1F55"
+      tv-scheme:
+        description: The Apple TV scheme whose UI tests take Apple TV screenshots. Blank skips Apple TV.
+        type: string
+        default: ""
       after-upload:
         description: >-
           Extra shell run after the iOS upload (for example a separate iMessage
@@ -179,6 +185,7 @@ jobs:
       DEVICES: ${{ inputs.devices }}
       WATCH_SCHEME: ${{ inputs.watch-scheme }}
       MAC_SCHEME: ${{ inputs.mac-scheme }}
+      TV_SCHEME: ${{ inputs.tv-scheme }}
       MAC_BACKGROUND: ${{ inputs.mac-background }}
     steps:
       - uses: actions/checkout@v7
@@ -204,9 +211,10 @@ jobs:
           fi
           scheme="${SCHEME:-$REPO_NAME}"
           only=$(echo "${ONLY:-all}" | tr '[:upper:]' '[:lower:]')
-          ios=false; mac=false
-          if [ "$only" != macos ] && { [ -n "$DEVICES" ] || [ -n "$WATCH_SCHEME" ]; }; then ios=true; fi
-          if [ "$only" != ios ] && [ -n "$MAC_SCHEME" ]; then mac=true; fi
+          ios=false; mac=false; tv=false
+          if { [ "$only" = all ] || [ "$only" = ios ]; } && { [ -n "$DEVICES" ] || [ -n "$WATCH_SCHEME" ]; }; then ios=true; fi
+          if { [ "$only" = all ] || [ "$only" = macos ]; } && [ -n "$MAC_SCHEME" ]; then mac=true; fi
+          if { [ "$only" = all ] || [ "$only" = tvos ]; } && [ -n "$TV_SCHEME" ]; then tv=true; fi
           if [ "$MODE" != capture ] && [ "$MODE" != committed ]; then
             echo "::error::mode must be capture or committed, not '$MODE'"
             exit 1
@@ -221,8 +229,9 @@ jobs:
           {
             echo "ios=$ios"
             echo "mac=$mac"
+            echo "tv=$tv"
           } >> "$GITHUB_OUTPUT"
-          echo "Screenshots for $version: mode $MODE, iOS $ios, Mac $mac"
+          echo "Screenshots for $version: mode $MODE, iOS $ios, Mac $mac, tvOS $tv"
 
       - name: Generate project
         if: inputs.mode == 'capture'
@@ -360,9 +369,36 @@ jobs:
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/mac.xcresult" --output-path "$RUNNER_TEMP/mac-att"
           "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/mac-att" mac "$out"
 
+      - name: Apple TV screenshots
+        id: tv
+        if: ${{ !cancelled() && inputs.mode == 'capture' && steps.plan.outputs.tv == 'true' }}
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          out="fastlane/screenshots-tv/en-US"
+          rm -rf "${out:?}" && mkdir -p "$out"
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          UDID=$(python3 .shared/scripts/pick_simulator.py 'Apple TV 4K \(\d+(?:st|nd|rd|th) generation\)' < "$RUNNER_TEMP/devices.json")
+          if [ -z "$UDID" ]; then
+            UDID=$(python3 .shared/scripts/pick_simulator.py 'Apple TV 4K' < "$RUNNER_TEMP/devices.json")
+          fi
+          if [ -z "$UDID" ]; then
+            UDID=$(python3 .shared/scripts/pick_simulator.py 'Apple TV.*' < "$RUNNER_TEMP/devices.json")
+          fi
+          if [ -z "$UDID" ]; then echo "::warning::No Apple TV simulator"; exit 0; fi
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild test -project "$PROJECT" -scheme "$TV_SCHEME" \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-tv" \
+            -resultBundlePath "$RUNNER_TEMP/tv.xcresult" CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions || echo "::warning::tvOS screenshot tests failed"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tv.xcresult" --output-path "$RUNNER_TEMP/tv-att"
+          "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/tv-att" tv "$out"
+          xcrun simctl shutdown "$UDID" || true
+
       - name: List screenshots
         if: always()
-        run: find fastlane/screenshots fastlane/screenshots-mac fastlane/screenshots-duo fastlane/custom-product-pages -type f 2>/dev/null | sort
+        run: find fastlane/screenshots fastlane/screenshots-mac fastlane/screenshots-tv fastlane/screenshots-duo fastlane/custom-product-pages -type f 2>/dev/null | sort
 
       - name: Save screenshots
         if: always()
@@ -372,6 +408,7 @@ jobs:
           path: |
             fastlane/screenshots
             fastlane/screenshots-mac
+            fastlane/screenshots-tv
             fastlane/screenshots-duo
             fastlane/custom-product-pages
           if-no-files-found: warn
@@ -392,8 +429,9 @@ jobs:
         env:
           PLAN_IOS: ${{ steps.plan.outputs.ios }}
           PLAN_MAC: ${{ steps.plan.outputs.mac }}
+          PLAN_TV: ${{ steps.plan.outputs.tv }}
         run: |
-          ios=false; mac=false
+          ios=false; mac=false; tv=false
           bundle_id=$(sed -nE 's/^[[:space:]]*app_identifier\(["'"'"']([^"'"'"']+)["'"'"']\).*/\1/p' fastlane/Appfile 2>/dev/null | head -1)
           if [ -z "$bundle_id" ]; then
             echo "::warning::No app_identifier in fastlane/Appfile, so no screenshots are uploaded"
@@ -415,10 +453,12 @@ jobs:
             }
             if [ "$PLAN_IOS" = true ] && check IOS iOS; then ios=true; fi
             if [ "$PLAN_MAC" = true ] && check MAC_OS macOS; then mac=true; fi
+            if [ "$PLAN_TV" = true ] && check TV_OS tvOS; then tv=true; fi
           fi
           {
             echo "ios=$ios"
             echo "mac=$mac"
+            echo "tv=$tv"
           } >> "$GITHUB_OUTPUT"
 
       # Each platform uploads only when its own screenshot steps finished: a
@@ -451,3 +491,11 @@ jobs:
             echo "::warning::No Mac screenshots to upload"; exit 0
           fi
           bundle exec fastlane upload_screenshots platform:osx version:"$VERSION"
+
+      - name: Upload Apple TV screenshots
+        if: ${{ !cancelled() && inputs.upload && steps.asc.outputs.tv == 'true' && steps.tv.outcome != 'failure' }}
+        run: |
+          if [ -z "$(find fastlane/screenshots-tv -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
+            echo "::warning::No tvOS screenshots to upload"; exit 0
+          fi
+          bundle exec fastlane upload_screenshots platform:appletvos version:"$VERSION"

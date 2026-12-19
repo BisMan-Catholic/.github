@@ -3,7 +3,7 @@
 
 Usage: asc_version_state.py BUNDLE_ID VERSION PLATFORM
 
-PLATFORM is IOS, MAC_OS or VISION_OS. Prints one line:
+PLATFORM is IOS, MAC_OS, TV_OS or VISION_OS. Prints one line:
 
 - "editable": the version exists in App Store Connect and its screenshots can
   still be replaced.
