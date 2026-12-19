@@ -287,9 +287,11 @@ Play needs the first bundle uploaded by hand in Play Console; the workflow
 uploads every one after it.
 
 For an Android app that lives in a subfolder of a repo it shares with other
-platforms, pass `working-directory` (the folder with `settings.gradle.kts`) and
-a `tag-prefix` such as `android-v`, so a release tag like `android-v1.2.0`
-uploads to Play without also starting an iOS release. The Play version code is
+platforms, pass `working-directory` (the folder with `settings.gradle.kts`).
+When one release should ship every platform, keep the default `v` tags and
+point `changelog` at the shared one (`../CHANGELOG.md`), so the same
+`v1.2.0` tag uploads to TestFlight and Google Play. To release Android on its
+own instead, give it a `tag-prefix` such as `android-v`. The Play version code is
 the workflow's run number; when the workflow moves to a new repository, whose
 run numbers start again at 1, set `version-code-offset` higher than the last
 code uploaded so codes keep going up.
