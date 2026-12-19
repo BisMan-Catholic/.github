@@ -20,7 +20,7 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/app-build.yml`](.github/workflows/app-build.yml) | Reusable build: XcodeGen, then each scheme and its tests for its platform, Swift package tests on Linux and macOS, optional unit tests. No secrets. |
 | [`.github/workflows/app-validate.yml`](.github/workflows/app-validate.yml) | Reusable validation: the standards check (`scripts/check_repo.py`), on Linux. |
 | [`.github/workflows/app-draft-release.yml`](.github/workflows/app-draft-release.yml) | Reusable draft release: keeps a DRAFT release for `MARKETING_VERSION`. Never publishes, never tags. |
-| [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload each scheme (iOS, Mac, visionOS). |
+| [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload each scheme (iOS, Mac, tvOS, visionOS). |
 | [`.github/workflows/app-screenshots.yml`](.github/workflows/app-screenshots.yml) | Reusable screenshots: UI-test screenshots on iPhone, iPad, Apple Watch and Mac, uploaded to App Store Connect when that version exists there and can still change (otherwise skipped with a warning). |
 | [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform, behind the `app-store` environment. |
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build: unit tests, Android lint, a debug APK and an unsigned release bundle. No secrets. |
@@ -106,7 +106,7 @@ The caller passes only what differs from the defaults:
 
 | Input | Default | Use |
 | --- | --- | --- |
-| `targets` | `<repo> iOS` | One `Scheme Platform` line per scheme to build (`iOS`, `macOS`, `watchOS`, `visionOS`), each in its own job. |
+| `targets` | `<repo> iOS` | One `Scheme Platform` line per scheme to build (`iOS`, `macOS`, `watchOS`, `tvOS`, `visionOS`), each in its own job. |
 | `working-directory` | `.` | The folder with `project.yml`. |
 | `project` | `<repo>.xcodeproj` | The generated project, in `working-directory`. |
 | `build-settings` | | Extra build settings for every build and test, as on the command line, for example `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) FINANCEKIT'`. |
@@ -168,7 +168,7 @@ under `Changed`.
 | Input | Default | Use |
 | --- | --- | --- |
 | `version` | `MARKETING_VERSION` | Pass `${{ inputs.version }}` for manual runs; ignored for tags. |
-| `targets` | `<repo> iOS` | One `Scheme Platform` line per app to upload (`iOS`, `macOS`, `visionOS`). watchOS ships inside the iOS app. A third word, `optional`, lets that upload fail without failing the run. |
+| `targets` | `<repo> iOS` | One `Scheme Platform` line per app to upload (`iOS`, `macOS`, `tvOS`, `visionOS`). watchOS ships inside the iOS app. A third word, `optional`, lets that upload fail without failing the run. |
 | `only` | | One platform, for a manual run's choice; blank or `all` uploads every target. |
 | `embedded-watch-app` | `false` | Fail the iOS upload if the archive has no Apple Watch app inside. |
 | `archive-signing` | `ad-hoc` | See Signing below. |

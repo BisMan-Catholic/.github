@@ -34,7 +34,7 @@ on:
       targets:
         description: >-
           One "Scheme Platform" pair per line (platforms: iOS, macOS, watchOS,
-          visionOS). Blank builds the scheme named after the repository for iOS.
+          tvOS, visionOS). Blank builds the scheme named after the repository for iOS.
         type: string
         default: ""
       working-directory:
@@ -109,7 +109,7 @@ jobs:
           include = []
           for parts in lines:
               # A third word ("optional") only matters to TestFlight; Build always builds it.
-              if len(parts) not in (2, 3) or parts[1] not in ("iOS", "macOS", "watchOS", "visionOS"):
+              if len(parts) not in (2, 3) or parts[1] not in ("iOS", "macOS", "watchOS", "tvOS", "visionOS"):
                   raise SystemExit(f"::error::Bad targets line {' '.join(parts)!r}: use 'Scheme Platform'")
               scheme, platform = parts[:2]
               destination = "generic/platform=macOS" if platform == "macOS" else f"generic/platform={platform} Simulator"
