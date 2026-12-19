@@ -41,7 +41,7 @@ on:
   workflow_call:
     inputs:
       changelog:
-        description: Path to the changelog file, relative to the repository root.
+        description: Path to the changelog file, relative to working-directory.
         type: string
         default: CHANGELOG.md
       module:
@@ -112,7 +112,7 @@ jobs:
           if [ "$name" != "$version" ]; then
             echo "::error::Tag $TAG doesn't match ckVersionName=$name in gradle.properties."; exit 1
           fi
-          if ! grep -Eq "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+          if ! grep -Eq "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$CHANGELOG_FILE"; then
             echo "::error::$CHANGELOG_FILE has no dated section for $version."; exit 1
           fi
           git fetch --quiet origin main
