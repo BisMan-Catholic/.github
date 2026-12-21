@@ -8,7 +8,7 @@
 
 ---
 
-BisMan Catholic is a small development organization making native Apple apps for Catholic life at home: marriage, family, money and faith. Every app is free, collects no data, and keeps everything on your devices and in your own iCloud account.
+BisMan Catholic is a small development organization making native Apple apps for Catholic life at home: marriage, family, money, faith and parish life. Every consumer app is free, collects no data, and keeps everything on your devices and in your own iCloud account.
 
 ## What we do
 
@@ -18,24 +18,28 @@ The organization builds apps for Apple platforms, with a strong emphasis on:
 - Apps that follow the Church's teaching, written by people who live it
 - Privacy by design: no accounts, no ads, no analytics and no third-party SDKs
 - Apple-native features people already use, such as iCloud sharing, Messages, Siri and Shortcuts, widgets, Apple Health and Apple Wallet
+- Practical utilities for Mac and for local Catholic communities (council, parish)
 
 ## Apps
 
 | App | What it does | Platforms | Status |
 | --- | --- | --- | --- |
-| [Two Cents](https://github.com/BisMan-Catholic/TwoCents) | A shared monthly budget for couples, inside the app and in your iMessage thread, synced through iCloud. On the App Store as **Two Cents: Couples Budget**. | iPhone · iOS 27+ | App Store |
-| [Cana](https://github.com/BisMan-Catholic/Cana) | Natural Family Planning charting for couples, with Billings, Creighton, Couple to Couple, Sympto-Thermal, Marquette and Boston Cross Check. Apple Health, iCloud sharing between spouses, and sharing a cycle with your provider. | iPhone, iPad, Mac, Apple Watch · 27+ | In development |
+| [Two Cents](https://github.com/BisMan-Catholic/TwoCents) | A shared monthly budget for couples, inside the app and in your iMessage thread, synced through iCloud. On the App Store as **Two Cents: Couples Budget**. | iPhone, iPad, Mac, Apple Watch | App Store |
+| [Cana](https://github.com/BisMan-Catholic/Cana) | Natural Family Planning charting for couples (Billings, Creighton, Couple to Couple, Sympto-Thermal, Marquette, Boston Cross Check). Apple Health, iCloud sharing between spouses, and sharing a cycle with your provider. | iPhone, iPad, Mac, Apple Watch | App Store |
+| [Cathedral Knights](https://github.com/BisMan-Catholic/CathedralKnights) | The Knights of Columbus Council 6540 app: events, messages, membership card, dues, officers and resources for members. | iPhone, iPad, Mac, Apple Watch, Apple TV · Android | App Store & Play |
+| [Calendar Cleanup](https://github.com/BisMan-Catholic/CalendarCleanup) | Finds and removes duplicate calendar events on the Mac. | Mac | Available |
+| [VPNBar](https://github.com/BisMan-Catholic/VPNBar) | Connect to the VPNs already configured on your Mac from the menu bar or Control Center. | Mac | Available |
 
-## What every app promises
+## What every consumer app promises
 
 - **Free.** No subscriptions, no in-app purchases and no ads.
 - **Data Not Collected.** Your data lives on your devices and in your iCloud account, and in the accounts of anyone you choose to share with. The developer can't see it.
 - **Made for two.** Where it makes sense, an app is built for a husband and wife to use together, through Apple's own iCloud sharing.
-- **Native.** SwiftUI, on the newest Apple operating systems, using the platform the way Apple intends.
+- **Native.** SwiftUI, on current Apple operating systems, using the platform the way Apple intends.
 
 ## Technology focus
 
-The apps are written in Swift and SwiftUI with Core Data or SwiftData and CloudKit, and target iOS, iPadOS, macOS and watchOS 27. Projects are generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen), and GitHub Actions builds every change, uploads releases to TestFlight and submits them for App Review.
+The Apple apps are written in Swift and SwiftUI with Core Data or SwiftData and CloudKit, and target current iOS, iPadOS, macOS, watchOS and tvOS. Projects are generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen). GitHub Actions builds every change, uploads releases to TestFlight and submits them for App Review. Android builds (where an app has one) use the shared Play workflows in this repository.
 
 ## About the logo
 
@@ -49,8 +53,5 @@ How the repositories are built, tested and released is written down in [BisMan-C
 
 ## Learn more
 
-Visit the organization page here:
-
-- https://github.com/BisMan-Catholic
-
-Explore the public repositories to see the apps and how they're made.
+- Organization: https://github.com/BisMan-Catholic
+- Shared standards and workflows: https://github.com/BisMan-Catholic/.github
