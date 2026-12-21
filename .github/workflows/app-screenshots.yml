@@ -128,6 +128,12 @@ on:
         description: The Apple Watch scheme whose UI tests take Watch screenshots. Blank skips the Watch.
         type: string
         default: ""
+      watch-pages:
+        description: >-
+          Optional newline-separated "<name> <launch args...>" lines for capturing
+          Watch screenshots directly with simctl (skipping XCTest/AX).
+        type: string
+        default: ""
       mac-scheme:
         description: The Mac scheme whose UI tests take Mac screenshots. Blank skips the Mac.
         type: string
@@ -184,6 +190,7 @@ jobs:
       ONLY: ${{ inputs.only }}
       DEVICES: ${{ inputs.devices }}
       WATCH_SCHEME: ${{ inputs.watch-scheme }}
+      WATCH_PAGES: ${{ inputs.watch-pages }}
       MAC_SCHEME: ${{ inputs.mac-scheme }}
       TV_SCHEME: ${{ inputs.tv-scheme }}
       MAC_BACKGROUND: ${{ inputs.mac-background }}
@@ -340,12 +347,37 @@ jobs:
           if [ -z "$UDID" ]; then echo "::warning::No Apple Watch simulator"; exit 0; fi
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          xcodebuild test -project "$PROJECT" -scheme "$WATCH_SCHEME" \
-            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-watch" \
-            -resultBundlePath "$RUNNER_TEMP/watch.xcresult" CODE_SIGNING_ALLOWED=NO \
-            | xcbeautify --renderer github-actions || echo "::warning::Watch screenshot tests failed"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch.xcresult" --output-path "$RUNNER_TEMP/watch-att"
-          "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/watch-att" watch fastlane/screenshots/en-US
+          if [ -n "$WATCH_PAGES" ]; then
+            xcodebuild build -project "$PROJECT" -scheme "$WATCH_SCHEME" \
+              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-watch" \
+              CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+            APP_PATH=$(find "$RUNNER_TEMP/dd-watch/Build/Products/Debug-watchsimulator" -maxdepth 1 -name '*.app' | head -1)
+            if [ -z "$APP_PATH" ]; then echo "::warning::Built Watch app not found"; exit 0; fi
+            WATCH_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist")
+            xcrun simctl install "$UDID" "$APP_PATH"
+            count=0
+            while read -r name args; do
+              [ -z "$name" ] && continue
+              # shellcheck disable=SC2086
+              xcrun simctl launch "$UDID" "$WATCH_BUNDLE_ID" $args
+              sleep 10
+              tmp_png="$RUNNER_TEMP/watch-${name}.png"
+              out_jpg="fastlane/screenshots/en-US/watch-${name}.jpg"
+              xcrun simctl io "$UDID" screenshot "$tmp_png"
+              sips -s format jpeg -s formatOptions 92 "$tmp_png" --out "$out_jpg" >/dev/null
+              xcrun simctl terminate "$UDID" "$WATCH_BUNDLE_ID" || true
+              echo "watch-${name}.jpg"
+              count=$((count + 1))
+            done <<< "$WATCH_PAGES"
+            echo "$count screenshot(s) for watch"
+          else
+            xcodebuild test -project "$PROJECT" -scheme "$WATCH_SCHEME" \
+              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-watch" \
+              -resultBundlePath "$RUNNER_TEMP/watch.xcresult" CODE_SIGNING_ALLOWED=NO \
+              | xcbeautify --renderer github-actions || echo "::warning::Watch screenshot tests failed"
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/watch.xcresult" --output-path "$RUNNER_TEMP/watch-att"
+            "$PY" .shared/scripts/collect_screenshots.py "$RUNNER_TEMP/watch-att" watch fastlane/screenshots/en-US
+          fi
           xcrun simctl shutdown "$UDID" || true
 
       - name: Mac screenshots
