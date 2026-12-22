@@ -91,6 +91,8 @@ jobs:
             exit 0
           fi
           count=0
+          set_names=""
+          empty=""
           while IFS= read -r line || [ -n "$line" ]; do
             line="${line%$'\r'}"
             case "$line" in ''|'#'*) continue ;; esac
@@ -100,14 +102,23 @@ jobs:
               echo "::error::GRADLE_PROPERTIES has a line that isn't NAME=value."
               exit 1
             fi
-            if [ -n "$value" ]; then
-              echo "::add-mask::$value"
-              delimiter="EOF_$(openssl rand -hex 8)"
-              printf 'ORG_GRADLE_PROJECT_%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter" >> "$GITHUB_ENV"
-              count=$((count + 1))
+            if [ -z "$value" ]; then
+              # Names aren't secret, so say which one is empty: usually a secret that's
+              # missing or misspelled, or saved as a variable instead.
+              echo "::warning::$name is empty in GRADLE_PROPERTIES, so the build doesn't get it. Check that the secret it comes from exists under that exact name."
+              empty="$empty $name"
+              continue
             fi
+            echo "::add-mask::$value"
+            delimiter="EOF_$(openssl rand -hex 8)"
+            printf 'ORG_GRADLE_PROJECT_%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter" >> "$GITHUB_ENV"
+            count=$((count + 1))
+            set_names="$set_names $name"
           done <<< "$GRADLE_PROPERTIES"
-          echo "Set $count Gradle properties from GRADLE_PROPERTIES."
+          echo "Set $count Gradle properties from GRADLE_PROPERTIES:${set_names:- none}."
+          if [ -n "$empty" ]; then
+            echo "Empty, so left out:$empty."
+          fi
 
       - name: Unit tests
         run: ./gradlew test --stacktrace -PckVersionCode="$GITHUB_RUN_NUMBER"
