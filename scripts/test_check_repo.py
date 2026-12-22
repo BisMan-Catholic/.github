@@ -171,6 +171,31 @@ class CheckRepoTest(unittest.TestCase):
         (self.repo / ".github" / "workflows" / "screenshots.yml").unlink()
         self.assertEqual(self.run_check().errors, [])
 
+    def test_android_callers_are_standard(self) -> None:
+        workflows = self.repo / ".github" / "workflows"
+        shared = "BisMan-Catholic/.github/.github/workflows"
+        (workflows / "android-build.yml").write_text(
+            f"name: Android build\non: push\njobs:\n  build:\n"
+            f"    uses: {shared}/android-build.yml@main\n",
+            encoding="utf-8",
+        )
+        play = workflows / "android-play.yml"
+        play.write_text(
+            f"name: Google Play\non: push\njobs:\n  play:\n"
+            f"    uses: {shared}/android-play.yml@main\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_check().warnings, [])
+        self.assertIn(
+            "android-play.yml: needs 'secrets: inherit' for the Google Play secrets",
+            self.messages(),
+        )
+        play.write_text(
+            play.read_text(encoding="utf-8") + "    secrets: inherit\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_check().errors, [])
+
     def test_testflight_may_call_local_screenshots(self) -> None:
         self.edit(
             ".github/workflows/testflight.yml",

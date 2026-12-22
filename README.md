@@ -25,11 +25,12 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform, behind the `app-store` environment. |
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build: unit tests, Android lint, a debug APK and an unsigned release bundle. No secrets. |
 | [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. |
+| [`.github/workflows/android-play-assets.yml`](.github/workflows/android-play-assets.yml) | Reusable Google Play listing assets: icon, feature graphic and emulator screenshots, attached to the run. Never uploads. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
 | [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE), [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) | Organization-wide issue forms and pull request template. GitHub uses them for every repository that has none of its own. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`SUPPORT.md`](SUPPORT.md) | Organization-wide community health files, used the same way. |
 | [`scripts/check_repo.py`](scripts/check_repo.py) | The standards checker (Python standard library only). |
-| [`scripts/pick_simulator.py`](scripts/pick_simulator.py), [`scripts/collect_screenshots.py`](scripts/collect_screenshots.py), [`scripts/asc_version_state.py`](scripts/asc_version_state.py) | Helpers the shared workflows check out: pick the newest simulator, turn UI test attachments into App Store screenshots, and check that the App Store version can still take screenshots before uploading. |
+| [`scripts/pick_simulator.py`](scripts/pick_simulator.py), [`scripts/collect_screenshots.py`](scripts/collect_screenshots.py), [`scripts/asc_version_state.py`](scripts/asc_version_state.py), [`scripts/upload_imessage_screenshots.py`](scripts/upload_imessage_screenshots.py) | Helpers the shared workflows check out: pick the newest simulator, turn UI test attachments into App Store screenshots, check that the App Store version can still take screenshots before uploading, and upload iMessage app screenshots. |
 | [`templates/repo/`](templates/repo) | The files a new app repository starts from. |
 | [`templates/CLAUDE.shared.md`](templates/CLAUDE.shared.md) | The shared rules block at the end of every repository's `CLAUDE.md`. |
 | [`workflow-templates/`](workflow-templates) | The caller workflows as organization starter workflows (**Actions → New workflow**). |
@@ -54,6 +55,10 @@ each repository's Validate run: errors fail the run, warnings don't.
                              (and screenshots.yml after it, if the app has one)
     app-store-release.yml    calls app-store-release.yml@main, secrets: inherit
     screenshots.yml          optional: calls app-screenshots.yml@main, secrets: inherit
+    android-build.yml        Android apps: calls android-build.yml@main
+    android-play.yml         Android apps on Google Play: calls android-play.yml@main,
+                             secrets: inherit
+    android-play-assets.yml  optional: calls android-play-assets.yml@main
 fastlane/
   Appfile                    app_identifier = APP_BUNDLE_ID from project.yml
   Fastfile                   templates/repo/fastlane/Fastfile, unchanged
@@ -208,7 +213,8 @@ and is called by `testflight.yml` after an upload.
 | `watch-scheme` | | The Watch scheme whose UI tests take Watch screenshots. |
 | `mac-scheme`, `mac-build-settings` | | The Mac scheme whose UI tests take Mac screenshots, and extra build settings for them. |
 | `mac-background` | `#2A4BA8 #0E1F55` | Gradient behind each Mac window on the 2880x1800 canvas. |
-| `after-upload` | | Extra shell after the iOS upload, such as iMessage screenshots. |
+| `imessage-screenshots` | `false` | Also upload the iMessage app screenshots after the iOS upload, with `scripts/upload_imessage_screenshots.py` (deliver doesn't know their sizes). For apps with an iMessage app. |
+| `after-upload` | | Extra shell after the iOS upload. |
 
 The UI tests name each screenshot with an `XCTAttachment` (`01-Today`); a name
 containing `iMessage` goes in the iMessage set, and one starting `cpp-` is a
