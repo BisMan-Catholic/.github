@@ -54,16 +54,20 @@ CALLERS = {
 # Optional callers: an app has them only if it uses that shared workflow.
 OPTIONAL_CALLERS = {
     "screenshots.yml": "app-screenshots.yml",
+    "android-build.yml": "android-build.yml",
+    "android-play.yml": "android-play.yml",
+    "android-play-assets.yml": "android-play-assets.yml",
 }
 
 # Workflow files from the per-repo layout, replaced by the callers.
 RETIRED_WORKFLOWS = {"ci.yml", "release.yml", "release-check.yml"}
 
-# Shared workflows that need the App Store Connect organization secrets.
+# Shared workflows that need organization secrets, and which ones.
 SECRET_WORKFLOWS = {
-    "app-testflight.yml",
-    "app-store-release.yml",
-    "app-screenshots.yml",
+    "app-testflight.yml": "App Store Connect",
+    "app-store-release.yml": "App Store Connect",
+    "app-screenshots.yml": "App Store Connect",
+    "android-play.yml": "Google Play",
 }
 
 REQUIRED_FILES = [
@@ -220,7 +224,8 @@ def check_workflows(repo: Path, report: Report) -> None:
             r"^\s+secrets:\s*inherit\s*$", text, re.M
         ):
             report.error(
-                rel, "needs 'secrets: inherit' for the App Store Connect secrets"
+                rel,
+                f"needs 'secrets: inherit' for the {SECRET_WORKFLOWS[shared]} secrets",
             )
     for name in sorted(present - set(CALLERS) - set(OPTIONAL_CALLERS)):
         rel = f".github/workflows/{name}"

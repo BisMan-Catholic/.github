@@ -63,7 +63,8 @@
 # screenshots it uploads them as committed.
 #
 # The UI tests name each screenshot with an XCTAttachment ("01-Today"); a name
-# containing "iMessage" goes in the iMessage set, and Mac windows are placed on
+# containing "iMessage" goes in the iMessage set (uploaded with
+# imessage-screenshots: true), and Mac windows are placed on
 # a 2880x1800 background (scripts/collect_screenshots.py). iPhone Duo shots go
 # to fastlane/screenshots-duo and custom product page shots (named "cpp-...")
 # to fastlane/custom-product-pages; both are attached to the run but not
@@ -150,10 +151,17 @@ on:
         description: The Apple TV scheme whose UI tests take Apple TV screenshots. Blank skips Apple TV.
         type: string
         default: ""
+      imessage-screenshots:
+        description: >-
+          Upload the iMessage app screenshots (fastlane/screenshots/<lang>/iMessage)
+          after the iOS upload with scripts/upload_imessage_screenshots.py, since
+          deliver doesn't know their sizes. For apps with an iMessage app.
+        type: boolean
+        default: false
       after-upload:
         description: >-
-          Extra shell run after the iOS upload (for example a separate iMessage
-          upload). ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and VERSION are set.
+          Extra shell run after the iOS upload. ASC_KEY_ID, ASC_ISSUER_ID,
+          ASC_KEY_P8 and VERSION are set.
         type: string
         default: ""
       runner:
@@ -491,6 +499,7 @@ jobs:
             echo "ios=$ios"
             echo "mac=$mac"
             echo "tv=$tv"
+            echo "bundle-id=$bundle_id"
           } >> "$GITHUB_OUTPUT"
 
       # Each platform uploads only when its own screenshot steps finished: a
@@ -506,6 +515,22 @@ jobs:
             echo "::warning::No iOS or Watch screenshots to upload"; exit 0
           fi
           bundle exec fastlane upload_screenshots platform:ios version:"$VERSION"
+
+      - name: Upload iMessage screenshots
+        if: >-
+          ${{ !cancelled() && inputs.upload && inputs.imessage-screenshots
+          && steps.asc.outputs.ios == 'true'
+          && steps.ios.outcome != 'failure' && steps.ios.outputs.complete != 'false'
+          && steps.watch.outcome != 'failure' }}
+        env:
+          BUNDLE_ID: ${{ steps.asc.outputs.bundle-id }}
+        run: |
+          if [ -z "$(find fastlane/screenshots -path '*/iMessage/*' -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | head -1)" ]; then
+            echo "::warning::No iMessage screenshots to upload"; exit 0
+          fi
+          python3 -m venv "$RUNNER_TEMP/imessage-venv"
+          "$RUNNER_TEMP/imessage-venv/bin/pip" install --quiet pyjwt cryptography requests pillow
+          "$RUNNER_TEMP/imessage-venv/bin/python" .shared/scripts/upload_imessage_screenshots.py "$BUNDLE_ID" "$VERSION"
 
       - name: After upload
         if: >-
