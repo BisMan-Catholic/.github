@@ -34,6 +34,11 @@
 #   GOOGLE_SERVICES_JSON           the app's Firebase google-services.json, written
 #                                  to <module>/google-services.json before the build
 #                                  (for apps that receive push notifications)
+#
+# Settings a release build compiles in, such as an API token, can come from the
+# repo's own secrets: list their names in the gradle-property-secrets input, and
+# each becomes a Gradle property of the same name for the build (empty ones are
+# named in a warning and left out).
 
 name: Google Play
 
@@ -68,6 +73,10 @@ on:
         description: Added to the run number to make the Play version code. Set it when the workflow moves to a new repository, whose run numbers start again at 1, so codes keep going up.
         type: number
         default: 0
+      gradle-property-secrets:
+        description: Names of the repo's secrets that the release build reads as Gradle properties of the same names, separated by spaces or new lines.
+        type: string
+        default: ""
     secrets:
       PLAY_UPLOAD_KEYSTORE:
         required: true
@@ -151,6 +160,40 @@ jobs:
             echo "Wrote $MODULE/google-services.json."
           else
             echo "No GOOGLE_SERVICES_JSON secret; building without Firebase."
+          fi
+
+      - name: Gradle properties from secrets
+        if: inputs.gradle-property-secrets != ''
+        env:
+          NAMES: ${{ inputs.gradle-property-secrets }}
+          # The caller passes its secrets with secrets: inherit; only the names listed are used.
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: |
+          count=0
+          set_names=""
+          empty=""
+          for name in $NAMES; do
+            if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+              echo "::error::gradle-property-secrets has a name that isn't a secret name."
+              exit 1
+            fi
+            value=$(jq -r --arg name "$name" '.[$name] // ""' <<< "$SECRETS_JSON")
+            if [ -z "$value" ]; then
+              # Names aren't secret, so say which one is empty: usually a secret that's
+              # missing or misspelled, or saved as a variable instead.
+              echo "::warning::The secret $name is empty or missing, so the release build doesn't get it. Check that it exists under that exact name."
+              empty="$empty $name"
+              continue
+            fi
+            echo "::add-mask::$value"
+            delimiter="EOF_$(openssl rand -hex 8)"
+            printf 'ORG_GRADLE_PROJECT_%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter" >> "$GITHUB_ENV"
+            count=$((count + 1))
+            set_names="$set_names $name"
+          done
+          echo "Set $count Gradle properties from secrets:${set_names:- none}."
+          if [ -n "$empty" ]; then
+            echo "Empty, so left out:$empty."
           fi
 
       - name: Signed release bundle
