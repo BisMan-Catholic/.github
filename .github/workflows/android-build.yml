@@ -15,9 +15,22 @@
 #
 # Runs the unit tests and Android lint, then builds the debug APK and an
 # unsigned release bundle (with R8), so a broken release build shows up before
-# it reaches Google Play. No signing and no secrets, so it runs for pull
-# requests from forks too. The Android SDK on the runner downloads whatever
-# compileSdk the app needs.
+# it reaches Google Play. No signing, so it runs for pull requests from forks
+# too. The Android SDK on the runner downloads whatever compileSdk the app
+# needs.
+#
+# An app whose build needs settings kept out of git (such as an API token
+# compiled into the app) passes them in the optional GRADLE_PROPERTIES secret,
+# one NAME=value per line. Each becomes a Gradle property for this run only
+# (ORG_GRADLE_PROJECT_NAME), so the app reads it with
+# providers.gradleProperty("NAME"). The caller can build the secret from its
+# own secrets:
+#
+#     secrets:
+#       GRADLE_PROPERTIES: |
+#         API_TOKEN=${{ secrets.API_TOKEN }}
+#
+# Pull requests from forks get no secrets, so they build without them.
 
 name: Android build
 
@@ -36,6 +49,10 @@ on:
         description: The JDK that runs Gradle.
         type: string
         default: "21"
+    secrets:
+      GRADLE_PROPERTIES:
+        description: Gradle properties kept out of git, one NAME=value per line, for this run only.
+        required: false
 
 permissions:
   contents: read
@@ -63,6 +80,33 @@ jobs:
           java-version: ${{ inputs.java-version }}
 
       - uses: gradle/actions/setup-gradle@v6
+
+      - name: Gradle properties from the GRADLE_PROPERTIES secret
+        env:
+          GRADLE_PROPERTIES: ${{ secrets.GRADLE_PROPERTIES }}
+        run: |
+          if [ -z "$GRADLE_PROPERTIES" ]; then
+            echo "No GRADLE_PROPERTIES secret; building without it."
+            exit 0
+          fi
+          count=0
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            case "$line" in ''|'#'*) continue ;; esac
+            name="${line%%=*}"
+            value="${line#*=}"
+            if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || [ "$name" = "$line" ]; then
+              echo "::error::GRADLE_PROPERTIES has a line that isn't NAME=value."
+              exit 1
+            fi
+            if [ -n "$value" ]; then
+              echo "::add-mask::$value"
+              delimiter="EOF_$(openssl rand -hex 8)"
+              printf 'ORG_GRADLE_PROJECT_%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter" >> "$GITHUB_ENV"
+              count=$((count + 1))
+            fi
+          done <<< "$GRADLE_PROPERTIES"
+          echo "Set $count Gradle properties from GRADLE_PROPERTIES."
 
       - name: Unit tests
         run: ./gradlew test --stacktrace -PckVersionCode="$GITHUB_RUN_NUMBER"
