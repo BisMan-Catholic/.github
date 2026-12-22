@@ -30,7 +30,7 @@ on:
   workflow_call:
     inputs:
       areas:
-        description: One "name: pattern pattern !pattern" line per area.
+        description: "One line per area: a name, a colon, then space-separated patterns (! leaves files out)."
         type: string
         required: true
     outputs:
