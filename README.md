@@ -23,7 +23,8 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload each scheme (iOS, Mac, tvOS, visionOS). |
 | [`.github/workflows/app-screenshots.yml`](.github/workflows/app-screenshots.yml) | Reusable screenshots: UI-test screenshots on iPhone, iPad, Apple Watch and Mac, uploaded to App Store Connect when that version exists there and can still change (otherwise skipped with a warning). |
 | [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform, behind the `app-store` environment. |
-| [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build: unit tests, Android lint, a debug APK and an unsigned release bundle. Optional `GRADLE_PROPERTIES` secret for settings an app compiles in. |
+| [`.github/workflows/changes.yml`](.github/workflows/changes.yml) | Reusable change check: which parts of the repository a push or pull request touched, so `build.yml` runs each platform's job only when needed. |
+| [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build, a job in each Android app's `build.yml`: unit tests, Android lint, a debug APK and an unsigned release bundle. Optional `GRADLE_PROPERTIES` secret for settings an app compiles in. |
 | [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. |
 | [`.github/workflows/android-play-assets.yml`](.github/workflows/android-play-assets.yml) | Reusable Google Play listing assets: icon, feature graphic and emulator screenshots, attached to the run. Never uploads. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
@@ -48,14 +49,15 @@ each repository's Validate run: errors fail the run, warnings don't.
   CODEOWNERS                 * @donavanbecker
   dependabot.yml             templates/repo/.github/dependabot.yml, unchanged
   workflows/
-    build.yml                calls app-build.yml@main (inputs vary per app)
+    build.yml                calls app-build.yml@main (inputs vary per app), and for an
+                             app with an Android app also android-build.yml@main, each
+                             as its own job (see Build below)
     validate.yml             calls app-validate.yml@main
     draft-release.yml        calls app-draft-release.yml@main
     testflight.yml           calls app-testflight.yml@main, secrets: inherit
                              (and screenshots.yml after it, if the app has one)
     app-store-release.yml    calls app-store-release.yml@main, secrets: inherit
     screenshots.yml          optional: calls app-screenshots.yml@main, secrets: inherit
-    android-build.yml        Android apps: calls android-build.yml@main
     android-play.yml         Android apps on Google Play: calls android-play.yml@main,
                              secrets: inherit
     android-play-assets.yml  optional: calls android-play-assets.yml@main
@@ -122,6 +124,40 @@ The caller passes only what differs from the defaults:
 | `runner` | `xcode-27` | The macOS runner. |
 
 Build runs on every push to `main`, every pull request, and on Wednesdays.
+
+An app with an Android app builds it in the same `build.yml`: one job calls
+`app-build.yml` and another calls `android-build.yml`, so every platform shows
+in one Build run. A `changes` job first calls `changes.yml`, which works out
+from the push or pull request which part changed, and each job runs only when
+its part did (a schedule or a run by hand builds everything):
+
+```yaml
+jobs:
+  changes:
+    uses: BisMan-Catholic/.github/.github/workflows/changes.yml@main
+    with:
+      areas: |
+        apple: ** !android/**
+        android: android/** .github/workflows/build.yml
+  apple:
+    name: Apple
+    needs: changes
+    if: fromJSON(needs.changes.outputs.areas).apple
+    uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
+    with:
+      targets: |
+        SCHEME iOS
+  android:
+    name: Android
+    needs: changes
+    if: fromJSON(needs.changes.outputs.areas).android
+    uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
+    with:
+      working-directory: android
+```
+
+The standards check warns about an Android app that `build.yml` doesn't
+build, and about a separate `android-build.yml`.
 
 ### Validation (`app-validate.yml`)
 

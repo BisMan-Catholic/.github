@@ -1,6 +1,7 @@
-# Reusable "build" workflow for BisMan-Catholic Android apps. Called from each
-# Android repo's .github/workflows/build.yml on every push to main and every
-# pull request:
+# Reusable "build" workflow for BisMan-Catholic Android apps. Called as the
+# android job of each Android app's .github/workflows/build.yml, next to the
+# job that calls app-build.yml (see changes.yml for running each job only when
+# its part changed). The job on its own:
 #
 #   on:
 #     push:
