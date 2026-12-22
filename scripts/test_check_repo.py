@@ -174,11 +174,6 @@ class CheckRepoTest(unittest.TestCase):
     def test_android_callers_are_standard(self) -> None:
         workflows = self.repo / ".github" / "workflows"
         shared = "BisMan-Catholic/.github/.github/workflows"
-        (workflows / "android-build.yml").write_text(
-            f"name: Android build\non: push\njobs:\n  build:\n"
-            f"    uses: {shared}/android-build.yml@main\n",
-            encoding="utf-8",
-        )
         play = workflows / "android-play.yml"
         play.write_text(
             f"name: Google Play\non: push\njobs:\n  play:\n"
@@ -195,6 +190,30 @@ class CheckRepoTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(self.run_check().errors, [])
+
+    def test_android_app_is_built_in_build_yml(self) -> None:
+        (self.repo / "android").mkdir()
+        (self.repo / "android" / "settings.gradle.kts").write_text("", encoding="utf-8")
+        shared = "BisMan-Catholic/.github/.github/workflows"
+        separate = self.repo / ".github" / "workflows" / "android-build.yml"
+        separate.write_text(
+            f"name: Android build\non: push\njobs:\n  build:\n"
+            f"    uses: {shared}/android-build.yml@main\n",
+            encoding="utf-8",
+        )
+        warnings = [p for p, _ in self.run_check().warnings]
+        self.assertIn(".github/workflows/android-build.yml", warnings)
+        self.assertIn(".github/workflows/build.yml", warnings)
+        separate.unlink()
+        build = self.repo / ".github" / "workflows" / "build.yml"
+        build.write_text(
+            build.read_text(encoding="utf-8")
+            + f"  android:\n    uses: {shared}/android-build.yml@main\n",
+            encoding="utf-8",
+        )
+        report = self.run_check()
+        self.assertEqual(report.warnings, [])
+        self.assertEqual(report.errors, [])
 
     def test_testflight_may_call_local_screenshots(self) -> None:
         self.edit(

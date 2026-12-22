@@ -1,0 +1,115 @@
+# Reusable "changes" workflow: works out which parts of a repository a push or
+# pull request touched, so one Build workflow can run each platform's shared
+# workflow only when its files changed. Called from an app's build.yml:
+#
+#   jobs:
+#     changes:
+#       uses: BisMan-Catholic/.github/.github/workflows/changes.yml@main
+#       with:
+#         areas: |
+#           apple: ** !Android/**
+#           android: Android/** .github/workflows/build.yml
+#     apple:
+#       needs: changes
+#       if: fromJSON(needs.changes.outputs.areas).apple
+#       uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
+#     android:
+#       needs: changes
+#       if: fromJSON(needs.changes.outputs.areas).android
+#       uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
+#
+# Each line of `areas` is a name, a colon and space-separated patterns, matched
+# against paths from the top of the repository (fnmatch: * also matches /, so
+# android/* covers every file under android/). A pattern starting with ! leaves
+# files out. An area is true when a changed file matches it. A schedule, a run
+# by hand, a new branch or anything else it can't compare marks every area true.
+
+name: Changes
+
+on:
+  workflow_call:
+    inputs:
+      areas:
+        description: One "name: pattern pattern !pattern" line per area.
+        type: string
+        required: true
+    outputs:
+      areas:
+        description: A JSON object with true or false for each area.
+        value: ${{ jobs.changes.outputs.areas }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      areas: ${{ steps.areas.outputs.areas }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Work out what changed
+        id: areas
+        env:
+          AREAS: ${{ inputs.areas }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import fnmatch
+          import json
+          import os
+          import subprocess
+
+          areas = {}
+          for line in os.environ["AREAS"].splitlines():
+              if not line.strip():
+                  continue
+              name, sep, patterns = line.partition(":")
+              if not sep or not name.strip() or not patterns.split():
+                  raise SystemExit(f"::error::Bad areas line {line!r}: use 'name: pattern ...'")
+              areas[name.strip()] = patterns.split()
+
+          def diff(spec):
+              try:
+                  out = subprocess.run(
+                      ["git", "diff", "--name-only", spec],
+                      check=True, capture_output=True, text=True,
+                  ).stdout
+              except subprocess.CalledProcessError as error:
+                  print(f"::notice::Couldn't compare {spec} ({error.stderr.strip()}), so every area runs.")
+                  return None
+              return [path for path in out.splitlines() if path]
+
+          event = os.environ["EVENT"]
+          files = None
+          if event == "pull_request" and os.environ["PR_BASE"]:
+              files = diff(f"{os.environ['PR_BASE']}...{os.environ['PR_HEAD']}")
+          elif event == "push" and os.environ["PUSH_BEFORE"].strip("0"):
+              files = diff(f"{os.environ['PUSH_BEFORE']}..{os.environ['PUSH_AFTER']}")
+
+          def touched(patterns):
+              keep = [p for p in patterns if not p.startswith("!")]
+              drop = [p[1:] for p in patterns if p.startswith("!")]
+              return any(
+                  any(fnmatch.fnmatchcase(f, p) for p in keep)
+                  and not any(fnmatch.fnmatchcase(f, p) for p in drop)
+                  for f in files
+              )
+
+          result = {name: True if files is None else touched(patterns) for name, patterns in areas.items()}
+          print(f"{'every file' if files is None else f'{len(files)} changed files'}: {result}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"areas={json.dumps(result)}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              for name, value in result.items():
+                  summary.write(f"- {name}: {'runs' if value else 'skipped, no changes'}\n")
+          PY

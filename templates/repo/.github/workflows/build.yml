@@ -23,3 +23,6 @@ jobs:
     #   swift-packages: Packages/SCHEMEKit
     #   test: true
     #   skip-testing: SCHEMEUITests
+  # An app with an Android app builds it here too, as its own job that calls
+  # android-build.yml@main, with a changes job (changes.yml@main) so each job runs
+  # only when its part changed. See "Build" in BisMan-Catholic/.github's README.

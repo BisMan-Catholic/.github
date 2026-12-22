@@ -54,13 +54,19 @@ CALLERS = {
 # Optional callers: an app has them only if it uses that shared workflow.
 OPTIONAL_CALLERS = {
     "screenshots.yml": "app-screenshots.yml",
-    "android-build.yml": "android-build.yml",
     "android-play.yml": "android-play.yml",
     "android-play-assets.yml": "android-play-assets.yml",
 }
 
 # Workflow files from the per-repo layout, replaced by the callers.
 RETIRED_WORKFLOWS = {"ci.yml", "release.yml", "release-check.yml"}
+
+# Separate build workflows that are now jobs in build.yml, and the shared
+# workflow each job calls.
+BUILD_JOBS = {
+    "android-build.yml": "android-build.yml",
+    "android.yml": "android-build.yml",
+}
 
 # Shared workflows that need organization secrets, and which ones.
 SECRET_WORKFLOWS = {
@@ -227,10 +233,30 @@ def check_workflows(repo: Path, report: Report) -> None:
                 rel,
                 f"needs 'secrets: inherit' for the {SECRET_WORKFLOWS[shared]} secrets",
             )
+    build = (read(repo, ".github/workflows/build.yml") or "").lower()
+    android = any(
+        p.name in ("settings.gradle.kts", "settings.gradle")
+        for pattern in ("*", "*/*")
+        for p in repo.glob(pattern)
+        if ".git" not in p.parts
+    )
+    android_build = f"{ORG}/.github/.github/workflows/android-build.yml@main".lower()
+    if android and android_build not in build:
+        report.warning(
+            ".github/workflows/build.yml",
+            "the Android app isn't built: add a job that calls "
+            f"{ORG}/.github/.github/workflows/android-build.yml@main",
+        )
     for name in sorted(present - set(CALLERS) - set(OPTIONAL_CALLERS)):
         rel = f".github/workflows/{name}"
         head = "\n".join((read(repo, rel) or "").splitlines()[:5])
-        if name in RETIRED_WORKFLOWS:
+        if name in BUILD_JOBS:
+            report.warning(
+                rel,
+                f"make it a job in build.yml that calls {BUILD_JOBS[name]}, "
+                "so one Build workflow builds every platform",
+            )
+        elif name in RETIRED_WORKFLOWS:
             report.error(rel, "retired: replaced by the shared callers")
         elif REPO_SPECIFIC not in head:
             report.warning(
