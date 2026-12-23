@@ -44,8 +44,8 @@
 #    SIGNING_CERTIFICATES_P12 secret holds a saved one), which the job revokes
 #    when it's done. A self-hosted Mac signs automatically by default, because
 #    Xcode 27.3 refuses an ad hoc archive of a target with entitlements that
-#    need a profile (push, App Groups, associated domains, iCloud). It keeps
-#    its development certificate in its keychain for the next run.
+#    need a profile (push, App Groups, associated domains, iCloud). It signs
+#    with the saved certificate in SIGNING_CERTIFICATES_P12, which it needs.
 #
 # Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID, set once
 # as BisMan-Catholic organization secrets (see the README). Optional, per
@@ -308,7 +308,15 @@ jobs:
         env:
           P12_BASE64: ${{ secrets.SIGNING_CERTIFICATES_P12 }}
           P12_PASSWORD: ${{ secrets.SIGNING_CERTIFICATES_PASSWORD }}
+          RUNNER_KIND: ${{ runner.environment }}
         run: |
+          # A self-hosted Mac's runner can't save a key that Xcode makes ("User
+          # interaction is not allowed"), which leaves a certificate on the team
+          # with no key, so it signs with the saved certificate instead.
+          if [ -z "$P12_BASE64" ] && [ "$RUNNER_KIND" = self-hosted ]; then
+            echo "::error::Signing on a self-hosted Mac needs a saved Apple Development certificate: set SIGNING_CERTIFICATES_P12 and SIGNING_CERTIFICATES_PASSWORD as organization secrets (see the README)."
+            exit 1
+          fi
           if [ -z "$P12_BASE64" ]; then exit 0; fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
           keychain_password=$(openssl rand -hex 24)

@@ -235,7 +235,7 @@ under `Changed`.
 | `only` | | One platform, for a manual run's choice; blank or `all` uploads every target. |
 | `one-runner` | `false` | Archive and upload every target in turn in one job, so a run needs one free macOS runner instead of one per target. See below. |
 | `embedded-watch-app` | `false` | Fail the iOS upload if the archive has no Apple Watch app inside. |
-| `archive-signing` | | `ad-hoc` or `automatic`; blank picks `automatic` on a self-hosted Mac and `ad-hoc` on GitHub's. See Signing below. |
+| `archive-signing` | | `ad-hoc` or `automatic`; blank picks `automatic` on a self-hosted Mac (which needs the saved certificate secrets) and `ad-hoc` on GitHub's. See Signing below. |
 | `working-directory`, `project`, `runner` | as for Build | |
 
 `one-runner: true` helps an app on several platforms when GitHub is short of
@@ -262,10 +262,21 @@ secrets hold a saved one, and the job revokes what it made when it's done.
 On a self-hosted Mac the archive is signed automatically by default, because
 Xcode 27.3 refuses an ad hoc archive of a target with entitlements that need
 a provisioning profile (push, App Groups, associated domains, iCloud), though
-Xcode 27.1 allowed it. The first run makes an Apple Development certificate
-in the Mac's login keychain, which stays there for the next runs and is never
-revoked. The Mac runs one job at a time, so jobs can't race for it. Keep the
-Mac signed in automatically, so its login keychain is unlocked.
+Xcode 27.1 allowed it. The runner can't save a private key that Xcode makes
+there ("User interaction is not allowed"), so it signs with a saved Apple
+Development certificate, which the job imports into a keychain of its own and
+removes when it's done. Set it up once:
+
+1. In Xcode on any Mac, **Settings → Accounts → Manage Certificates → + →
+   Apple Development**, then in Keychain Access export that certificate with
+   its private key as a `.p12`, with a password.
+2. Add two **organization** secrets: `SIGNING_CERTIFICATES_P12`, the output of
+   `base64 -i Certificates.p12`, and `SIGNING_CERTIFICATES_PASSWORD`.
+3. Revoke any Apple Development certificate named after the self-hosted Mac
+   that has no private key anywhere (developer.apple.com → Certificates).
+
+Without the secrets, TestFlight on a self-hosted Mac stops with an error
+before it archives.
 
 Its `version` output is the version uploaded, for the screenshots job.
 
