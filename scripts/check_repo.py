@@ -61,6 +61,19 @@ OPTIONAL_CALLERS = {
 # Workflow files from the per-repo layout, replaced by the callers.
 RETIRED_WORKFLOWS = {"ci.yml", "release.yml", "release-check.yml"}
 
+# Shared workflows whose callers may name each organization secret instead of
+# 'secrets: inherit', so they can also pass a secret of their own (such as
+# GRADLE_PROPERTIES). The names that must all be there.
+PASSED_BY_NAME = {
+    "android-play.yml": (
+        "PLAY_UPLOAD_KEYSTORE",
+        "PLAY_UPLOAD_KEYSTORE_PASSWORD",
+        "PLAY_UPLOAD_KEY_ALIAS",
+        "PLAY_UPLOAD_KEY_PASSWORD",
+        "PLAY_SERVICE_ACCOUNT_JSON",
+    ),
+}
+
 # Separate build workflows that are now jobs in build.yml, and the shared
 # workflow each job calls.
 BUILD_JOBS = {
@@ -68,8 +81,9 @@ BUILD_JOBS = {
     "android.yml": "android-build.yml",
 }
 
-# Shared workflows that need organization secrets, and which ones.
-SECRET_WORKFLOWS = {
+# Shared workflows whose callers pass the organization's secrets on, and the
+# group of secrets each needs (a label for the message).
+INHERIT_WORKFLOWS = {
     "app-testflight.yml": "App Store Connect",
     "app-store-release.yml": "App Store Connect",
     "app-screenshots.yml": "App Store Connect",
@@ -226,12 +240,14 @@ def check_workflows(repo: Path, report: Report) -> None:
                 rel,
                 "callers have no steps of their own: use the shared workflow's inputs",
             )
-        if shared in SECRET_WORKFLOWS and not re.search(
-            r"^\s+secrets:\s*inherit\s*$", text, re.M
-        ):
+        inherits = re.search(r"^\s+secrets:\s*inherit\s*$", text, re.M)
+        by_name = shared in PASSED_BY_NAME and all(
+            re.search(rf"^\s+{name}:", text, re.M) for name in PASSED_BY_NAME[shared]
+        )
+        if shared in INHERIT_WORKFLOWS and not (inherits or by_name):
             report.error(
                 rel,
-                f"needs 'secrets: inherit' for the {SECRET_WORKFLOWS[shared]} secrets",
+                f"needs 'secrets: inherit' for the {INHERIT_WORKFLOWS[shared]} secrets",
             )
     build = (read(repo, ".github/workflows/build.yml") or "").lower()
     android = any(

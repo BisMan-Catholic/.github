@@ -35,10 +35,22 @@
 #                                  to <module>/google-services.json before the build
 #                                  (for apps that receive push notifications)
 #
-# Settings a release build compiles in, such as an API token, can come from the
-# repo's own secrets: list their names in the gradle-property-secrets input, and
-# each becomes a Gradle property of the same name for the build (empty ones are
-# named in a warning and left out).
+# Settings a release build compiles in, such as an API token, come in the
+# optional GRADLE_PROPERTIES secret, one NAME=value per line; each becomes a
+# Gradle property for the build (empty ones are named in a warning and left
+# out). A caller that passes it names the Play secrets too, since a caller
+# can't combine 'secrets: inherit' with a secret of its own:
+#
+#     secrets:
+#       PLAY_UPLOAD_KEYSTORE: ${{ secrets.PLAY_UPLOAD_KEYSTORE }}
+#       PLAY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+#       PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+#       PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+#       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+#       GRADLE_PROPERTIES: |
+#         API_TOKEN=${{ secrets.API_TOKEN }}
+#
+# Only the secrets named reach the workflow, never all of the repo's.
 
 name: Google Play
 
@@ -74,7 +86,7 @@ on:
         type: number
         default: 0
       gradle-property-secrets:
-        description: Names of the repo's secrets that the release build reads as Gradle properties of the same names, separated by spaces or new lines.
+        description: Replaced by the GRADLE_PROPERTIES secret. A run that sets it stops with an error saying so.
         type: string
         default: ""
     secrets:
@@ -88,6 +100,9 @@ on:
         required: true
       PLAY_SERVICE_ACCOUNT_JSON:
         required: true
+      GRADLE_PROPERTIES:
+        description: Settings the release build compiles in, kept out of git, one NAME=value per line.
+        required: false
       GOOGLE_SERVICES_JSON:
         required: false
 
@@ -162,26 +177,36 @@ jobs:
             echo "No GOOGLE_SERVICES_JSON secret; building without Firebase."
           fi
 
-      - name: Gradle properties from secrets
+      - name: The gradle-property-secrets input is gone
         if: inputs.gradle-property-secrets != ''
-        env:
-          NAMES: ${{ inputs.gradle-property-secrets }}
-          # The caller passes its secrets with secrets: inherit; only the names listed are used.
-          SECRETS_JSON: ${{ toJSON(secrets) }}
         run: |
+          echo "::error::gradle-property-secrets was replaced by the GRADLE_PROPERTIES secret: pass the Play secrets by name and GRADLE_PROPERTIES with one NAME=value line per setting (see BisMan-Catholic/.github's README)."
+          exit 1
+
+      - name: Gradle properties from the GRADLE_PROPERTIES secret
+        env:
+          GRADLE_PROPERTIES: ${{ secrets.GRADLE_PROPERTIES }}
+        run: |
+          if [ -z "$GRADLE_PROPERTIES" ]; then
+            echo "No GRADLE_PROPERTIES secret; building without it."
+            exit 0
+          fi
           count=0
           set_names=""
           empty=""
-          for name in $NAMES; do
-            if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-              echo "::error::gradle-property-secrets has a name that isn't a secret name."
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            case "$line" in ''|'#'*) continue ;; esac
+            name="${line%%=*}"
+            value="${line#*=}"
+            if ! [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || [ "$name" = "$line" ]; then
+              echo "::error::GRADLE_PROPERTIES has a line that isn't NAME=value."
               exit 1
             fi
-            value=$(jq -r --arg name "$name" '.[$name] // ""' <<< "$SECRETS_JSON")
             if [ -z "$value" ]; then
               # Names aren't secret, so say which one is empty: usually a secret that's
               # missing or misspelled, or saved as a variable instead.
-              echo "::warning::The secret $name is empty or missing, so the release build doesn't get it. Check that it exists under that exact name."
+              echo "::warning::$name is empty in GRADLE_PROPERTIES, so the release build doesn't get it. Check that the secret it comes from exists under that exact name."
               empty="$empty $name"
               continue
             fi
@@ -190,8 +215,8 @@ jobs:
             printf 'ORG_GRADLE_PROJECT_%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter" >> "$GITHUB_ENV"
             count=$((count + 1))
             set_names="$set_names $name"
-          done
-          echo "Set $count Gradle properties from secrets:${set_names:- none}."
+          done <<< "$GRADLE_PROPERTIES"
+          echo "Set $count Gradle properties from GRADLE_PROPERTIES:${set_names:- none}."
           if [ -n "$empty" ]; then
             echo "Empty, so left out:$empty."
           fi
