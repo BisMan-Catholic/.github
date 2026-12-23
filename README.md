@@ -211,9 +211,16 @@ under `Changed`.
 | `version` | `MARKETING_VERSION` | Pass `${{ inputs.version }}` for manual runs; ignored for tags. |
 | `targets` | `<repo> iOS` | One `Scheme Platform` line per app to upload (`iOS`, `macOS`, `tvOS`, `visionOS`). watchOS ships inside the iOS app. A third word, `optional`, lets that upload fail without failing the run. |
 | `only` | | One platform, for a manual run's choice; blank or `all` uploads every target. |
+| `one-runner` | `false` | Archive and upload every target in turn in one job, so a run needs one free macOS runner instead of one per target. See below. |
 | `embedded-watch-app` | `false` | Fail the iOS upload if the archive has no Apple Watch app inside. |
 | `archive-signing` | `ad-hoc` | See Signing below. |
 | `working-directory`, `project`, `runner` | as for Build | |
+
+`one-runner: true` helps an app on several platforms when GitHub is short of
+macOS runners: it cancels a job that has waited about 15 minutes for one. The
+run takes longer, and a target that fails doesn't stop the others. If only one
+platform failed, start a new run for it with `only` rather than re-running the
+job, which would upload the same build number again for the ones that worked.
 
 #### Signing
 

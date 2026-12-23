@@ -28,6 +28,7 @@ jobs:
       #   SCHEME iOS
       #   SCHEMEMac macOS
       # only: ${{ inputs.platforms }}
+      # one-runner: true
       # embedded-watch-app: true
     secrets: inherit
 
