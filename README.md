@@ -28,6 +28,7 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. Optional `GRADLE_PROPERTIES` secret for settings the release build compiles in. |
 | [`.github/workflows/android-play-assets.yml`](.github/workflows/android-play-assets.yml) | Reusable Google Play listing assets: icon, feature graphic and emulator screenshots, attached to the run. Never uploads. |
 | [`.github/actions/shared-files/`](.github/actions/shared-files/action.yml) | Copies this repository's scripts and templates into a shared workflow's job (as `.shared`). Works while this repository is private, with no token. |
+| [`.github/workflows/app-codeql.yml`](.github/workflows/app-codeql.yml) | Reusable code scanning (CodeQL) for a repo with GitHub Code Security: each language on Linux (java-kotlin builds the Android app), and optionally the Swift after XcodeGen and a build on a Mac. No app calls it yet. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
 | [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE), [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) | Organization-wide issue forms and pull request template. GitHub uses them for every repository that has none of its own. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`SUPPORT.md`](SUPPORT.md) | Organization-wide community health files, used the same way. |
@@ -168,6 +169,26 @@ deployment targets, Appfile match), `CHANGELOG.md`, `README.md`,
 `PRIVACY.md`, the privacy manifest and the shared `CLAUDE.md` block. Links
 still pointing at `bisman-automations` (where Two Cents and Cana started) get
 a warning.
+
+### Code scanning (`app-codeql.yml`)
+
+For a repo with GitHub Code Security. No app calls it yet: an app opts in with
+its own `codeql.yml` (the example is at the top of `app-codeql.yml`), whose job
+grants `actions: read` and `security-events: write` so the scans can upload
+their results. GitHub's default setup can't scan the Apple apps, because their
+Xcode project is made by XcodeGen and isn't in git, so an app that calls this
+turns the default setup off (Settings → Code security → CodeQL analysis).
+
+| Input | Default | Use |
+| --- | --- | --- |
+| `languages` | `actions` | CodeQL languages scanned on Linux, each in its own job. `java-kotlin` builds the Android app's debug APK, which CodeQL needs to see Kotlin. |
+| `android-working-directory`, `android-module`, `java-version` | `.`, `app`, `21` | The Android app, for `java-kotlin`. |
+| `swift` | `false` | Also scan the Swift on a Mac. Callers usually pass `${{ github.event_name != 'pull_request' }}`, so pull requests don't wait for a Mac. |
+| `targets`, `working-directory`, `project`, `build-settings` | as in Build | The Apple schemes built for the Swift scan. |
+| `runner` | `xcode-27` | The macOS runner. |
+
+CathedralKnights has its own `codeql.yml`, which this shared workflow follows;
+it can move to it later.
 
 ### Releases
 
