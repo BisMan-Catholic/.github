@@ -65,8 +65,11 @@ on:
         description: >-
           One "Scheme Platform" pair per line to archive and upload (iOS,
           macOS, tvOS, visionOS). A watchOS app ships inside the iOS app. Add
-          "optional" as a third word for an upload whose failure shouldn't fail
-          the run. Blank uploads the scheme named after the repository for iOS.
+          "optional" for an upload whose failure shouldn't fail the run, and
+          "ad-hoc" to archive that target ad hoc whatever archive-signing says
+          (for an app with no entitlements that need a provisioning profile,
+          such as a tvOS app, on a Mac with no device registered for it). Blank
+          uploads the scheme named after the repository for iOS.
         type: string
         default: ""
       only:
@@ -190,8 +193,9 @@ jobs:
           chosen = []
           for parts in lines:
               bad = parts[1:2] not in (["iOS"], ["macOS"], ["tvOS"], ["visionOS"])
-              if len(parts) not in (2, 3) or bad or parts[2:] not in ([], ["optional"]):
-                  raise SystemExit(f"::error::Bad targets line {' '.join(parts)!r}: use 'Scheme Platform [optional]'")
+              extra = parts[2:]
+              if len(parts) < 2 or bad or len(set(extra)) != len(extra) or not set(extra) <= {"optional", "ad-hoc"}:
+                  raise SystemExit(f"::error::Bad targets line {' '.join(parts)!r}: use 'Scheme Platform [optional] [ad-hoc]'")
               if only in ("", "all", "both") or only == parts[1].lower():
                   chosen.append(parts)
           if not chosen:
@@ -202,7 +206,7 @@ jobs:
               {
                   "scheme": " + ".join(dict.fromkeys(parts[0] for parts in job)),
                   "platform": " + ".join(dict.fromkeys(parts[1] for parts in job)),
-                  "optional": all(len(parts) == 3 for parts in job),
+                  "optional": all("optional" in parts[2:] for parts in job),
                   "targets": "\n".join(" ".join(parts) for parts in job),
                   "minutes": 60 * len(job),
               }
@@ -260,7 +264,7 @@ jobs:
       BUILD_NUMBER: ${{ github.run_number }}
       VERSION: ${{ needs.check.outputs.version }}
       PROJECT: ${{ needs.check.outputs.project }}
-      # This job's "Scheme Platform [optional]" lines: one, or with one-runner
+      # This job's "Scheme Platform [optional] [ad-hoc]" lines: one, or with one-runner
       # all of them. Each step below goes through them in turn. A target that
       # fails loses its archive, so the later steps skip it.
       TARGETS: ${{ matrix.targets }}
@@ -279,6 +283,9 @@ jobs:
           if [ -z "$signing" ]; then
             if [ "$RUNNER_KIND" = self-hosted ]; then signing=automatic; else signing=ad-hoc; fi
           fi
+          # A target line ending in "ad-hoc" is always archived ad hoc; when every
+          # target in this job says so, the job needs no certificate at all.
+          if ! grep -qvw 'ad-hoc' <<< "$TARGETS"; then signing=ad-hoc; fi
           echo "Signing: $signing"
           echo "SIGNING=$signing" >> "$GITHUB_ENV"
 
@@ -359,21 +366,25 @@ jobs:
       - name: Archive
         run: |
           set -o pipefail
-          if [ "$SIGNING" = ad-hoc ]; then
-            # Signed ad hoc (entitlements included), so no certificate is needed;
-            # the export below signs it with Apple's cloud-managed distribution
-            # certificate.
-            sign_args=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER=)
-          elif [ "$SIGNING" = automatic ]; then
-            sign_args=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
-              -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-              CODE_SIGN_STYLE=Automatic)
-          else
+          # Signed ad hoc (entitlements included), so no certificate is needed;
+          # the export below signs it with Apple's cloud-managed distribution
+          # certificate.
+          ad_hoc_args=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER=)
+          automatic_args=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            CODE_SIGN_STYLE=Automatic)
+          if [ "$SIGNING" != ad-hoc ] && [ "$SIGNING" != automatic ]; then
             echo "::error::archive-signing must be automatic or ad-hoc, not '$SIGNING'."
             exit 1
           fi
           archived=0
-          while read -r scheme platform _ <&3; do
+          while read -r scheme platform words <&3; do
+            # "ad-hoc" on a target's line archives it ad hoc whatever the job uses.
+            if [ "$SIGNING" = ad-hoc ] || [[ " $words " == *" ad-hoc "* ]]; then
+              sign_args=("${ad_hoc_args[@]}")
+            else
+              sign_args=("${automatic_args[@]}")
+            fi
             archive="$RUNNER_TEMP/$scheme-$platform.xcarchive"
             if xcodebuild archive \
               -project "$PROJECT" \
@@ -436,7 +447,7 @@ jobs:
           PLIST
           uploaded=0
           failed=0
-          while read -r scheme platform optional <&3; do
+          while read -r scheme platform words <&3; do
             archive="$RUNNER_TEMP/$scheme-$platform.xcarchive"
             if [ -d "$archive" ] && xcodebuild -exportArchive \
               -archivePath "$archive" \
@@ -453,7 +464,7 @@ jobs:
                 echo "It appears in TestFlight once Apple finishes processing it (usually 5 to 15 minutes)."
                 echo "To ship it, run **App Store Release** with version \`${VERSION}\` and build \`${BUILD_NUMBER}\`."
               } >> "$GITHUB_STEP_SUMMARY"
-            elif [ -n "$optional" ]; then
+            elif [[ " $words " == *" optional "* ]]; then
               echo "::warning::$scheme for $platform wasn't uploaded (it's optional)."
             else
               echo "::error::$scheme for $platform wasn't uploaded."
