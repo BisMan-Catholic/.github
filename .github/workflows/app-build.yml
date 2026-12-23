@@ -178,7 +178,13 @@ jobs:
       - name: Use the newest Xcode 27 on GitHub's Mac (fork pull requests)
         if: runner.environment == 'github-hosted' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          xcode=""
+          for app in /Applications/Xcode_27*.app; do
+            case "$app" in *[Bb]eta*) continue ;; esac
+            if [ -d "$app" ]; then
+              xcode=$(printf '%s\n%s\n' "$xcode" "$app" | sed '/^$/d' | sort -V | tail -1)
+            fi
+          done
           if [ -n "$xcode" ]; then
             sudo xcode-select -s "$xcode"
           else
