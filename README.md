@@ -124,6 +124,7 @@ The caller passes only what differs from the defaults:
 | `test-only` | | Test targets or classes to run, for example `TwoCentsTests`; blank runs all of the scheme's tests. |
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
 | `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
+| `fork-runner` | `macos-26` | The macOS runner for a pull request from a fork: one GitHub-hosted label, never the organization's Macs. It uses that Mac's newest Xcode 27 if it has one. |
 
 Build runs on every push to `main`, every pull request, and on Wednesdays.
 
@@ -410,8 +411,12 @@ To set up a Mac, or a replacement:
 4. Install [Homebrew](https://brew.sh), then `brew install xcodegen
    xcbeautify ruby` (the jobs install XcodeGen and xcbeautify if they're
    missing, but not Ruby, which screenshot uploads and App Store Release need).
-5. In the **Default** runner group, leave **Allow public repositories** off,
-   so a pull request from a fork can never run on the Macs.
+5. In the **Default** runner group, turn on **Allow public repositories**, so
+   the public app repositories can use the Macs. A pull request from a fork
+   still never runs on them: Build sends it to GitHub's Mac (`fork-runner`),
+   and the other Apple workflows don't run for pull requests. In
+   **Organization settings → Actions → General**, set fork pull request
+   workflows to **Require approval for all external contributors**.
 
 The `runner` input still takes any other label, such as a GitHub-hosted
 larger runner, if the Macs are ever away.

@@ -22,7 +22,8 @@
 # Generates the project from project.yml with XcodeGen and builds each scheme,
 # with its tests, for its platform's simulator (or for the Mac), one job per
 # scheme. No signing and no secrets, so it runs for pull requests from forks
-# too. Swift packages listed in `swift-packages` are tested on Linux and macOS.
+# too, on GitHub's Mac (fork-runner) rather than the organization's own.
+# Swift packages listed in `swift-packages` are tested on Linux and macOS.
 # With `test: true` each iOS scheme's tests also run on the newest iPhone Pro
 # simulator, and the newest crash report is shown if they fail.
 
@@ -73,6 +74,13 @@ on:
         description: The macOS runner with Xcode 27. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
         type: string
         default: '["self-hosted", "macOS", "ARM64"]'
+      fork-runner:
+        description: >-
+          The macOS runner for a pull request from a fork: one GitHub-hosted label, so code
+          from outside the organization never runs on its own Macs. GitHub's Macs are free
+          for public repositories.
+        type: string
+        default: macos-26
 
 permissions:
   contents: read
@@ -97,7 +105,13 @@ jobs:
           PROJECT: ${{ inputs.project }}
           PACKAGES: ${{ inputs.swift-packages }}
           REPO_NAME: ${{ github.event.repository.name }}
+          FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          FORK_RUNNER: ${{ inputs.fork-runner }}
         run: |
+          if [ "$FORK_PR" = true ] && { [ -z "$FORK_RUNNER" ] || [ "${FORK_RUNNER#self-hosted}" != "$FORK_RUNNER" ] || [ "${FORK_RUNNER#[}" != "$FORK_RUNNER" ]; }; then
+            echo "::error::A pull request from a fork needs fork-runner set to one GitHub-hosted label, such as macos-26, so it never runs on the organization's own Macs."
+            exit 1
+          fi
           python3 - <<'PY'
           import json
           import os
@@ -143,7 +157,9 @@ jobs:
   build:
     name: Build (${{ matrix.scheme }})
     needs: plan
-    runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner }}
+    # A pull request from a fork (or from a deleted fork) builds on GitHub's Mac
+    # (fork-runner); everything else on the runner input, the organization's own Macs.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && inputs.fork-runner || (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -158,6 +174,16 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Use the newest Xcode 27 on GitHub's Mac (fork pull requests)
+        if: runner.environment == 'github-hosted' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$xcode" ]; then
+            sudo xcode-select -s "$xcode"
+          else
+            echo "::warning::GitHub's Mac has no Xcode 27 yet, so this build uses its default Xcode."
+          fi
 
       - name: Show Xcode and SDKs
         run: |
