@@ -9,10 +9,6 @@ on:
       build:
         description: Build number from the TestFlight run (blank = latest build for that version)
         required: false
-      auto_release:
-        description: Release automatically as soon as Apple approves it
-        type: boolean
-        default: false
       # For apps on more than one platform:
       # platforms:
       #   description: Which versions to submit
@@ -29,7 +25,6 @@ jobs:
     with:
       version: ${{ inputs.version }}
       build: ${{ inputs.build }}
-      auto_release: ${{ inputs.auto_release }}
       # platforms: "iOS macOS"
       # only: ${{ inputs.platforms }}
     secrets: inherit

@@ -22,7 +22,7 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/app-draft-release.yml`](.github/workflows/app-draft-release.yml) | Reusable draft release: keeps a DRAFT release for `MARKETING_VERSION`. Never publishes, never tags. |
 | [`.github/workflows/app-testflight.yml`](.github/workflows/app-testflight.yml) | Reusable TestFlight: release check on the tag, then archive and upload each scheme (iOS, Mac, tvOS, visionOS). |
 | [`.github/workflows/app-screenshots.yml`](.github/workflows/app-screenshots.yml) | Reusable screenshots: UI-test screenshots on iPhone, iPad, Apple Watch and Mac, uploaded to App Store Connect when that version exists there and can still change (otherwise skipped with a warning). |
-| [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform, behind the `app-store` environment. |
+| [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform. Only Donavan can start it, and it never releases automatically. |
 | [`.github/workflows/changes.yml`](.github/workflows/changes.yml) | Reusable change check: which parts of the repository a push or pull request touched, so `build.yml` runs each platform's job only when needed. |
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build, a job in each Android app's `build.yml`: unit tests, Android lint, a debug APK and an unsigned release bundle. Optional `GRADLE_PROPERTIES` secret for settings an app compiles in. |
 | [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. Optional `gradle-property-secrets` input for settings the release build compiles in. |
@@ -193,9 +193,8 @@ pushes a tag.
    where the app shares data.
 7. **Actions → App Store Release → Run workflow** with the version (and the
    build number, if not the latest, and the platform for a multi-platform
-   app). It waits for approval on the `app-store` environment, then submits
-   each platform for App Review. Tick **auto_release** to go live
-   as soon as Apple approves it.
+   app). Only Donavan's account can start it. It submits each platform for App
+   Review, and once Apple approves it, release it by hand in App Store Connect.
 
 **Tags are never moved, deleted or re-created**, and history on `main` is
 never rewritten. A failed release check is fixed with a new patch release.
@@ -275,7 +274,8 @@ finished.
 
 | Input | Default | Use |
 | --- | --- | --- |
-| `version`, `build`, `auto_release` | | From the run form. |
+| `version`, `build` | | From the run form. |
+| `auto_release` | | Ignored. Kept so callers that still pass it can start. |
 | `platforms` | `iOS` | The App Store Connect platforms the app has: `iOS macOS visionOS`. |
 | `only` | | One platform, for a run form's choice; blank or `all` submits each. |
 
@@ -371,8 +371,9 @@ Larger runners belong to one organization, so BisMan-Catholic needs its own
 
 ### Each app repository
 
-- **Settings → Environments → New environment** named `app-store`, with
-  Donavan as a required reviewer.
+- **Settings → Environments → New environment** named `app-store`. In a public
+  repository, also make Donavan a required reviewer. The Team plan doesn't
+  support that in private ones, so the workflow itself checks who started it.
 - **Settings → Code security → Private vulnerability reporting**: on, so
   `SECURITY.md`'s reporting path works.
 - In App Store Connect, the app record with the bundle ID from `project.yml`,
