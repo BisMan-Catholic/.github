@@ -27,4 +27,5 @@ jobs:
     #   skip-testing: SCHEMEUITests
   # An app with an Android app builds it here too, as its own job that calls
   # android-build.yml@main, with a changes job (changes.yml@main) so each job runs
-  # only when its part changed. See "Build" in BisMan-Catholic/.github's README.
+  # only when its part changed, and secrets: inherit so it can use the organization's
+  # Linux machines. See "Build" in BisMan-Catholic/.github's README.

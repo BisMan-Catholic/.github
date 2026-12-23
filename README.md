@@ -158,7 +158,14 @@ jobs:
     uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
     with:
       working-directory: android
+    # Lets the Android build check whether the organization's Linux machines are online.
+    secrets: inherit
 ```
+
+The Android build and the Google Play upload run on the organization's own
+Linux machines when one is online, and on GitHub's Linux otherwise (see Linux
+runners below). Both take `runner` (default `["self-hosted", "Linux", "X64"]`)
+and `fallback-runner` (default `ubuntu-latest`).
 
 The standards check warns about an Android app that `build.yml` doesn't
 build, and about a separate `android-build.yml`.
@@ -466,6 +473,87 @@ Without the token, the jobs always wait for the organization's Macs.
 
 The `runner` input still takes any other label, such as a GitHub-hosted
 larger runner, if the Macs are ever away.
+
+### Linux runners
+
+The two Intel Mac minis can't run Xcode 27, so each runs an Ubuntu machine in
+[OrbStack](https://orbstack.dev) with a GitHub Actions runner in it. The long
+Linux jobs run there: the Android build (`android-build.yml`) and the Google
+Play upload (`android-play.yml`). Each asks for `["self-hosted", "Linux",
+"X64"]`, labels GitHub gives these runners by itself, so neither the M1 nor
+GitHub's Macs ever match them.
+
+Before those jobs start, a short job on GitHub's Linux asks GitHub whether
+either machine is online, as for the Macs. If neither is, if the caller passes
+no `RUNNER_STATUS_TOKEN` (so `build.yml`'s Android job passes `secrets:
+inherit`), or for a pull request from a fork, the job runs on
+`fallback-runner`, GitHub's `ubuntu-latest`. A machine that's online but busy
+still gets the job, which waits for it. The small jobs (Plan, Changes,
+Validate, Draft release, the release checks) stay on GitHub's Linux: the job
+that would pick a machine for them runs there anyway, so moving them saves
+nothing. The Play listing assets also stay there, since the Android emulator
+needs KVM, which an OrbStack machine on an Intel Mac doesn't have.
+
+To set up a mini, or a replacement:
+
+1. In OrbStack's **Settings → General**, turn on **Start at login**. As for the
+   M1, turn on automatic login, and in **System Settings → Energy** turn on
+   **Prevent automatic sleeping** and **Start up automatically after a power
+   failure**.
+2. Make an isolated Ubuntu 24.04 machine, so jobs can't see the Mac's files:
+
+   ```sh
+   orb create --isolated ubuntu:noble gh-runner
+   ```
+
+   24.04 matches the images `ruby/setup-ruby` builds Ruby for. On an Intel Mac
+   the machine is x86_64.
+3. Open a root shell in it with `orb -m gh-runner -u root` and run:
+
+   ```sh
+   apt-get update
+   apt-get install -y curl git jq unzip zip build-essential libyaml-0-2 libgmp10 openjdk-21-jdk-headless
+   useradd -m -s /bin/bash runner
+   mkdir -p /opt/hostedtoolcache /opt/android-sdk/cmdline-tools
+   chown -R runner:runner /opt/hostedtoolcache /opt/android-sdk
+   ```
+
+   The jobs run as `runner`, which has no `sudo`. `ruby/setup-ruby` needs
+   that user name, `/home/runner` and a writable `/opt/hostedtoolcache`.
+4. Install the Android SDK as `runner` (`su - runner`). Copy the link for
+   **Command line tools only**, Linux, from
+   [developer.android.com/studio](https://developer.android.com/studio#command-tools), then:
+
+   ```sh
+   curl -fLo /tmp/cmdline-tools.zip 'PASTE-THE-LINK'
+   unzip -q /tmp/cmdline-tools.zip -d /opt/android-sdk/cmdline-tools
+   mv /opt/android-sdk/cmdline-tools/cmdline-tools /opt/android-sdk/cmdline-tools/latest
+   yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses
+   /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager platform-tools
+   ```
+
+   Gradle downloads the platforms and build tools each app needs.
+5. Still as `runner`, in `~/actions-runner`: **Organization settings → Actions
+   → Runners → New runner → New self-hosted runner**, Linux, x64. Run its
+   Download and Configure commands. Name each machine so you can tell them
+   apart (for example `mini-2-linux`); no extra labels are needed.
+6. Tell the jobs where the SDK and the tool cache are:
+
+   ```sh
+   printf '%s\n' ANDROID_HOME=/opt/android-sdk RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
+     AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache >> ~/actions-runner/.env
+   ```
+7. Back as root, start the runner as a service that comes back after a
+   restart: `cd /home/runner/actions-runner && ./svc.sh install runner &&
+   ./svc.sh start`.
+8. Restart the Mac and check that the runner shows **Idle** under
+   **Organization settings → Actions → Runners**.
+
+The runners are in the **Default** group, whose **Allow public repositories**
+is already on for the M1. A pull request from a fork never runs on them.
+
+Gradle's caches stay in `/home/runner/.gradle` between jobs, which makes later
+builds faster; if the machine's disk fills, delete `~/.gradle/caches`.
 
 ### Each app repository
 
