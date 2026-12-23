@@ -476,15 +476,15 @@ larger runner, if the Macs are ever away.
 
 ### Linux runners
 
-The two Intel Mac minis can't run Xcode 27, so each runs an Ubuntu machine in
-[OrbStack](https://orbstack.dev) with a GitHub Actions runner in it. The long
-Linux jobs run there: the Android build (`android-build.yml`) and the Google
-Play upload (`android-play.yml`). Each asks for `["self-hosted", "Linux",
-"X64"]`, labels GitHub gives these runners by itself, so neither the M1 nor
-GitHub's Macs ever match them.
+The organization's own Linux runners are x86_64 Ubuntu machines in
+[OrbStack](https://orbstack.dev), each with a GitHub Actions runner in it. The
+long Linux jobs run there: the Android build (`android-build.yml`) and the
+Google Play upload (`android-play.yml`). Each asks for `["self-hosted",
+"Linux", "X64"]`, labels GitHub gives these runners by itself, so no Mac ever
+matches them.
 
 Before those jobs start, a short job on GitHub's Linux asks GitHub whether
-either machine is online, as for the Macs. If neither is, if the caller passes
+any of them is online, as for the Macs. If none is, if the caller passes
 no `RUNNER_STATUS_TOKEN` (so `build.yml`'s Android job passes `secrets:
 inherit`), or for a pull request from a fork, the job runs on
 `fallback-runner`, GitHub's `ubuntu-latest`. A machine that's online but busy
@@ -492,12 +492,12 @@ still gets the job, which waits for it. The small jobs (Plan, Changes,
 Validate, Draft release, the release checks) stay on GitHub's Linux: the job
 that would pick a machine for them runs there anyway, so moving them saves
 nothing. The Play listing assets also stay there, since the Android emulator
-needs KVM, which an OrbStack machine on an Intel Mac doesn't have.
+needs KVM, which these OrbStack machines don't have.
 
-To set up a mini, or a replacement:
+To set up a Linux runner, or a replacement:
 
 1. In OrbStack's **Settings → General**, turn on **Start at login**. As for the
-   M1, turn on automatic login, and in **System Settings → Energy** turn on
+   macOS runners, turn on automatic login, and in **System Settings → Energy** turn on
    **Prevent automatic sleeping** and **Start up automatically after a power
    failure**.
 2. Make an isolated Ubuntu 24.04 machine, so jobs can't see the Mac's files:
@@ -506,8 +506,8 @@ To set up a mini, or a replacement:
    orb create --isolated ubuntu:noble gh-runner
    ```
 
-   24.04 matches the images `ruby/setup-ruby` builds Ruby for. On an Intel Mac
-   the machine is x86_64.
+   24.04 matches the images `ruby/setup-ruby` builds Ruby for. The jobs ask for
+   `X64`, so the Mac needs an Intel chip, where the machine is x86_64.
 3. Open a root shell in it with `orb -m gh-runner -u root` and run:
 
    ```sh
@@ -550,7 +550,7 @@ To set up a mini, or a replacement:
    **Organization settings → Actions → Runners**.
 
 The runners are in the **Default** group, whose **Allow public repositories**
-is already on for the M1. A pull request from a fork never runs on them.
+is already on for the macOS runners. A pull request from a fork never runs on them.
 
 Gradle's caches stay in `/home/runner/.gradle` between jobs, which makes later
 builds faster; if the machine's disk fills, delete `~/.gradle/caches`.
