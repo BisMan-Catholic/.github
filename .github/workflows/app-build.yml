@@ -70,9 +70,9 @@ on:
         type: string
         default: ""
       runner:
-        description: The macOS runner with Xcode 27.
+        description: The macOS runner with Xcode 27 (the self-hosted Mac mini, by its label).
         type: string
-        default: "xcode-27"
+        default: "mac-mini"
 
 permissions:
   contents: read
@@ -164,8 +164,10 @@ jobs:
           xcodebuild -version
           echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version), macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
 
-      - name: Install XcodeGen
-        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Install XcodeGen and xcbeautify
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v xcbeautify >/dev/null || brew install xcbeautify
 
       - name: Generate project
         run: xcodegen generate

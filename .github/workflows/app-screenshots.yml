@@ -165,9 +165,9 @@ on:
         type: string
         default: ""
       runner:
-        description: The macOS runner with Xcode 27.
+        description: The macOS runner with Xcode 27 (the self-hosted Mac mini, by its label).
         type: string
-        default: "xcode-27"
+        default: "mac-mini"
     secrets:
       ASC_KEY_ID:
         required: false
@@ -251,6 +251,7 @@ jobs:
         if: inputs.mode == 'capture'
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
+          command -v xcbeautify >/dev/null || brew install xcbeautify
           (cd "$APP_DIR" && xcodegen generate)
 
       - name: Python tools
@@ -453,10 +454,26 @@ jobs:
           if-no-files-found: warn
 
       - uses: ruby/setup-ruby@v1
-        if: ${{ !cancelled() && inputs.upload }}
+        if: ${{ !cancelled() && inputs.upload && runner.environment == 'github-hosted' }}
         with:
           ruby-version: "3.4"
           bundler-cache: true
+
+      # setup-ruby's prebuilt Rubies only work in a GitHub-hosted runner's tool
+      # cache, so a self-hosted Mac uses Homebrew's Ruby (brew install ruby).
+      - name: Install gems (self-hosted runner)
+        if: ${{ !cancelled() && inputs.upload && runner.environment == 'self-hosted' }}
+        run: |
+          if [ -x /opt/homebrew/opt/ruby/bin/ruby ]; then
+            export PATH="/opt/homebrew/opt/ruby/bin:$PATH"
+            echo /opt/homebrew/opt/ruby/bin >> "$GITHUB_PATH"
+          fi
+          if ! command -v bundle >/dev/null; then
+            echo "::error::This runner has no Ruby with Bundler. On the Mac, run: brew install ruby"
+            exit 1
+          fi
+          bundle config set --local path vendor/bundle
+          bundle install --jobs 4
 
       # deliver uploads to whichever version it finds: with no editable version
       # for VERSION it picks the one in review or on sale and fails trying to
