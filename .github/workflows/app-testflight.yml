@@ -98,9 +98,9 @@ on:
         type: boolean
         default: false
       runner:
-        description: The macOS runner with Xcode 27.
+        description: The macOS runner with Xcode 27 (the self-hosted Mac mini, by its label).
         type: string
-        default: "xcode-27"
+        default: "mac-mini"
     outputs:
       version:
         description: The marketing version that was uploaded.
@@ -315,8 +315,10 @@ jobs:
           fi
           echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
-      - name: Install XcodeGen
-        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Install XcodeGen and xcbeautify
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v xcbeautify >/dev/null || brew install xcbeautify
 
       - name: Generate project
         run: xcodegen generate

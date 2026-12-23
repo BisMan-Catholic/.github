@@ -89,9 +89,9 @@ on:
         type: string
         default: ""
       runner:
-        description: The macOS runner with Xcode 27, for the Swift scan.
+        description: The macOS runner with Xcode 27, for the Swift scan (the self-hosted Mac mini, by its label).
         type: string
-        default: "xcode-27"
+        default: "mac-mini"
 
 permissions:
   contents: read

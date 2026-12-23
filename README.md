@@ -100,8 +100,8 @@ in `docs/RELEASING.md`; the shared steps are below.
   in `ios/`, next to its server), every shared workflow takes
   `working-directory: ios`; `fastlane/`, the docs and `.github/` stay at the
   top.
-- Builds run on the `xcode-27` macOS runner (the `runner` input changes it;
-  see One-time setup).
+- Builds run on the self-hosted Mac mini, labeled `mac-mini` (the `runner`
+  input changes it; see One-time setup).
 - Swift and SwiftUI; data in Core Data or SwiftData with CloudKit. Core Data
   where the app shares a store with another iCloud user, since SwiftData's
   CloudKit sync can't.
@@ -123,7 +123,7 @@ The caller passes only what differs from the defaults:
 | `test` | `false` | Also run each iOS scheme's tests on the newest iPhone Pro simulator (with the newest crash report if they fail). |
 | `test-only` | | Test targets or classes to run, for example `TwoCentsTests`; blank runs all of the scheme's tests. |
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
-| `runner` | `xcode-27` | The macOS runner. |
+| `runner` | `mac-mini` | The macOS runner's label. |
 
 Build runs on every push to `main`, every pull request, and on Wednesdays.
 
@@ -185,7 +185,7 @@ turns the default setup off (Settings → Code security → CodeQL analysis).
 | `android-working-directory`, `android-module`, `java-version` | `.`, `app`, `21` | The Android app, for `java-kotlin`. |
 | `swift` | `false` | Also scan the Swift on a Mac. Callers usually pass `${{ github.event_name != 'pull_request' }}`, so pull requests don't wait for a Mac. |
 | `targets`, `working-directory`, `project`, `build-settings` | as in Build | The Apple schemes built for the Swift scan. |
-| `runner` | `xcode-27` | The macOS runner. |
+| `runner` | `mac-mini` | The macOS runner's label. |
 
 CathedralKnights has its own `codeql.yml`, which this shared workflow follows;
 it can move to it later.
@@ -381,15 +381,32 @@ code uploaded so codes keep going up.
 
 ### macOS runner
 
-Every Apple job runs on `xcode-27`, a GitHub-hosted larger macOS runner.
-Larger runners belong to one organization, so BisMan-Catholic needs its own
-(it needs a paid organization plan):
+Every Apple job runs on a self-hosted Mac mini (Apple silicon) registered to
+the BisMan-Catholic organization with the label `mac-mini`. Self-hosted jobs
+don't use GitHub's paid macOS minutes; the small Linux jobs around them still
+run on GitHub's own runners. The Mac runs one job at a time, so the others
+wait in line. To set it up, or to set up a replacement:
 
 1. **Organization settings → Actions → Runners → New runner → New
-   GitHub-hosted runner**.
-2. Choose a macOS image with Xcode 27 and name the runner `xcode-27`, with the
-   same settings as in bisman-automations.
-3. Let every app repository use it.
+   self-hosted runner**, macOS, ARM64. Run the commands it shows on the Mac,
+   and add the label `mac-mini` when `./config.sh` asks for labels.
+2. `./svc.sh install` and `./svc.sh start`, so the runner starts after a
+   restart. It runs as the signed-in user, so turn on automatic login, and
+   in **System Settings → Energy** turn on **Prevent automatic sleeping** and
+   **Start up automatically after a power failure**.
+3. Install Xcode 27, then `sudo xcode-select -s /Applications/Xcode.app`,
+   `sudo xcodebuild -license accept`, `xcodebuild -runFirstLaunch`, and the
+   simulators: `xcodebuild -downloadPlatform iOS`, `watchOS` and `tvOS`.
+4. Install [Homebrew](https://brew.sh), then `brew install xcodegen
+   xcbeautify ruby` (the jobs install XcodeGen and xcbeautify if they're
+   missing, but not Ruby, which screenshot uploads and App Store Release need).
+5. For Mac screenshots, run `sudo automationmodetool
+   enable-automationmode-without-authentication` once.
+6. In the **Default** runner group, leave **Allow public repositories** off,
+   so a pull request from a fork can never run on the Mac.
+
+The `runner` input still takes any other label, such as a GitHub-hosted
+larger runner, if the Mac is ever away.
 
 ### Each app repository
 
