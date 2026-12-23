@@ -386,31 +386,30 @@ organization. Self-hosted jobs don't use GitHub's paid macOS minutes; the
 small Linux jobs around them still run on GitHub's own runners. Each Mac runs
 one job at a time, and the others wait in line.
 
-Xcode 27 installs and runs only on Apple silicon, so every job that builds
-asks for `["self-hosted", "macOS", "ARM64"]`, labels GitHub gives each
-runner by itself. An Intel Mac (it carries `X64` instead) never gets those
-jobs. It can take App Store Release, which asks for any self-hosted Mac,
-because submitting for review needs fastlane but no Xcode.
+Xcode 27 installs and runs only on Apple silicon, and Homebrew (for Ruby,
+XcodeGen and xcbeautify) no longer installs on Intel Macs, so every job asks
+for `["self-hosted", "macOS", "ARM64"]`, labels GitHub gives each runner by
+itself. An Intel Mac carries `X64` instead and never gets a job, so it isn't
+worth registering.
 
 To set up a Mac, or a replacement:
 
 1. **Organization settings → Actions → Runners → New runner → New
-   self-hosted runner**, macOS, with ARM64 or x64 to match the Mac. Run the
-   commands it shows on the Mac. No extra labels are needed.
+   self-hosted runner**, macOS, ARM64. Run the commands it shows on the Mac.
+   No extra labels are needed.
 2. `./svc.sh install` and `./svc.sh start`, so the runner starts after a
    restart. It runs as the signed-in user, so turn on automatic login, and
    in **System Settings → Energy** turn on **Prevent automatic sleeping** and
    **Start up automatically after a power failure**.
-3. Apple silicon only: install Xcode 27 (it needs macOS Tahoe 26.6 or later),
+3. Install Xcode 27 (it needs macOS Tahoe 26.6 or later),
    then `sudo xcode-select -s /Applications/Xcode.app`,
    `sudo xcodebuild -license accept`, `xcodebuild -runFirstLaunch`, and the
    simulators: `xcodebuild -downloadPlatform iOS`, `watchOS` and `tvOS`.
    For Mac screenshots, run `sudo automationmodetool
    enable-automationmode-without-authentication` once.
-4. Install [Homebrew](https://brew.sh), then `brew install ruby` on every
-   Mac, and `brew install xcodegen xcbeautify` on Apple silicon (the jobs
-   install those two if they're missing, but not Ruby, which screenshot
-   uploads and App Store Release need).
+4. Install [Homebrew](https://brew.sh), then `brew install xcodegen
+   xcbeautify ruby` (the jobs install XcodeGen and xcbeautify if they're
+   missing, but not Ruby, which screenshot uploads and App Store Release need).
 5. In the **Default** runner group, leave **Allow public repositories** off,
    so a pull request from a fork can never run on the Macs.
 
