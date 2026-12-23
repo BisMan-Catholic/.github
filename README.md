@@ -235,7 +235,7 @@ under `Changed`.
 | `only` | | One platform, for a manual run's choice; blank or `all` uploads every target. |
 | `one-runner` | `false` | Archive and upload every target in turn in one job, so a run needs one free macOS runner instead of one per target. See below. |
 | `embedded-watch-app` | `false` | Fail the iOS upload if the archive has no Apple Watch app inside. |
-| `archive-signing` | `ad-hoc` | See Signing below. |
+| `archive-signing` | | `ad-hoc` or `automatic`; blank picks `automatic` on a self-hosted Mac and `ad-hoc` on GitHub's. See Signing below. |
 | `working-directory`, `project`, `runner` | as for Build | |
 
 `one-runner: true` helps an app on several platforms when GitHub is short of
@@ -258,6 +258,14 @@ runs out of certificates, and Apple sends no certificate emails.
 runner then makes an Apple Development certificate, unless the repository's
 optional `SIGNING_CERTIFICATES_P12` and `SIGNING_CERTIFICATES_PASSWORD`
 secrets hold a saved one, and the job revokes what it made when it's done.
+
+On a self-hosted Mac the archive is signed automatically by default, because
+Xcode 27.3 refuses an ad hoc archive of a target with entitlements that need
+a provisioning profile (push, App Groups, associated domains, iCloud), though
+Xcode 27.1 allowed it. The first run makes an Apple Development certificate
+in the Mac's login keychain, which stays there for the next runs and is never
+revoked. The Mac runs one job at a time, so jobs can't race for it. Keep the
+Mac signed in automatically, so its login keychain is unlocked.
 
 Its `version` output is the version uploaded, for the screenshots job.
 

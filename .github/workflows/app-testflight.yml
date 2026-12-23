@@ -42,7 +42,10 @@
 #    `archive-signing: automatic` instead lets Xcode sign the archive: each
 #    fresh runner then makes a development certificate (unless the optional
 #    SIGNING_CERTIFICATES_P12 secret holds a saved one), which the job revokes
-#    when it's done.
+#    when it's done. A self-hosted Mac signs automatically by default, because
+#    Xcode 27.3 refuses an ad hoc archive of a target with entitlements that
+#    need a profile (push, App Groups, associated domains, iCloud). It keeps
+#    its development certificate in its keychain for the next run.
 #
 # Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID, set once
 # as BisMan-Catholic organization secrets (see the README). Optional, per
@@ -83,9 +86,10 @@ on:
           ad-hoc (the archive is signed ad hoc, with its entitlements, and the
           export signs it for the App Store; no certificate is made) or
           automatic (Xcode signs the archive, making a development certificate
-          that the job then revokes).
+          that the job revokes on GitHub's runners and keeps on a self-hosted
+          Mac). Blank picks automatic on a self-hosted Mac and ad-hoc elsewhere.
         type: string
-        default: "ad-hoc"
+        default: ""
       one-runner:
         description: >-
           Archive and upload every target in turn in one job, so a run needs
@@ -260,12 +264,23 @@ jobs:
       # all of them. Each step below goes through them in turn. A target that
       # fails loses its archive, so the later steps skip it.
       TARGETS: ${{ matrix.targets }}
-      SIGNING: ${{ inputs.archive-signing }}
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Choose how to sign
+        env:
+          ARCHIVE_SIGNING: ${{ inputs.archive-signing }}
+          RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          signing="$ARCHIVE_SIGNING"
+          if [ -z "$signing" ]; then
+            if [ "$RUNNER_KIND" = self-hosted ]; then signing=automatic; else signing=ad-hoc; fi
+          fi
+          echo "Signing: $signing"
+          echo "SIGNING=$signing" >> "$GITHUB_ENV"
 
       - name: Check secrets
         env:
@@ -289,7 +304,7 @@ jobs:
       # Optional: a saved certificate (exported with its private key), so
       # automatic signing uses it instead of making a new one.
       - name: Install saved signing certificates
-        if: inputs.archive-signing == 'automatic'
+        if: env.SIGNING == 'automatic'
         env:
           P12_BASE64: ${{ secrets.SIGNING_CERTIFICATES_P12 }}
           P12_PASSWORD: ${{ secrets.SIGNING_CERTIFICATES_PASSWORD }}
@@ -330,7 +345,7 @@ jobs:
         run: xcodegen generate
 
       - name: Note the signing certificates already on this runner
-        if: inputs.archive-signing == 'automatic'
+        if: env.SIGNING == 'automatic'
         run: security find-certificate -a -p > "$RUNNER_TEMP/certs-before.pem" 2>/dev/null || true
 
       - name: Archive
@@ -340,9 +355,7 @@ jobs:
             # Signed ad hoc (entitlements included), so no certificate is needed;
             # the export below signs it with Apple's cloud-managed distribution
             # certificate.
-            # PROVISIONING_PROFILE_REQUIRED=NO: without it, the self-hosted Mac's Xcode refused an ad
-            # hoc archive with "requires a provisioning profile" for every target.
-            sign_args=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE_REQUIRED=NO)
+            sign_args=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER=)
           elif [ "$SIGNING" = automatic ]; then
             sign_args=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
               -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
@@ -446,9 +459,10 @@ jobs:
       # account has reached the maximum number of certificates"). Revoke the
       # team's certificates this job added to the runner's keychain, matched
       # by serial number, so the next run can make its own. Their private keys
-      # die with the runner anyway. Never fails the job.
+      # die with the runner anyway. Never fails the job. A self-hosted Mac keeps
+      # its certificate (and private key) for the next run, so nothing is revoked.
       - name: Revoke this job's signing certificates
-        if: always() && env.KEY_PATH != '' && inputs.archive-signing == 'automatic'
+        if: always() && env.KEY_PATH != '' && env.SIGNING == 'automatic' && runner.environment == 'github-hosted'
         continue-on-error: true
         run: |
           security find-certificate -a -p > "$RUNNER_TEMP/certs-after.pem" 2>/dev/null || true
