@@ -38,9 +38,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: app
-      - uses: actions/checkout@v7
+      - uses: BisMan-Catholic/.github/.github/actions/shared-files@main
         with:
-          repository: BisMan-Catholic/.github
           path: .shared
       - uses: actions/setup-python@v7
         with:

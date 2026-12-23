@@ -199,9 +199,8 @@ jobs:
 
       - name: Get the shared scripts
         if: inputs.test && matrix.platform == 'iOS'
-        uses: actions/checkout@v7
+        uses: BisMan-Catholic/.github/.github/actions/shared-files@main
         with:
-          repository: BisMan-Catholic/.github
           path: .shared
 
       - name: Unit tests
