@@ -25,7 +25,7 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) | Reusable App Store release: submits a TestFlight build for App Review on each platform. Only Donavan can start it, and it never releases automatically. |
 | [`.github/workflows/changes.yml`](.github/workflows/changes.yml) | Reusable change check: which parts of the repository a push or pull request touched, so `build.yml` runs each platform's job only when needed. |
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build, a job in each Android app's `build.yml`: unit tests, Android lint, a debug APK and an unsigned release bundle. Optional `GRADLE_PROPERTIES` secret for settings an app compiles in. |
-| [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. Optional `gradle-property-secrets` input for settings the release build compiles in. |
+| [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. Optional `GRADLE_PROPERTIES` secret for settings the release build compiles in. |
 | [`.github/workflows/android-play-assets.yml`](.github/workflows/android-play-assets.yml) | Reusable Google Play listing assets: icon, feature graphic and emulator screenshots, attached to the run. Never uploads. |
 | [`.github/actions/shared-files/`](.github/actions/shared-files/action.yml) | Copies this repository's scripts and templates into a shared workflow's job (as `.shared`). Works while this repository is private, with no token. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
@@ -344,10 +344,11 @@ Play needs the first bundle uploaded by hand in Play Console; the workflow
 uploads every one after it.
 
 A release build that compiles in settings of its own, such as an API token,
-reads them from the app repo's secrets: name them in the caller's
-`gradle-property-secrets` input (for example `API_TOKEN CALLBACK_URL`), and
-each becomes a Gradle property of the same name. The run's log warns about any
-that are empty.
+gets them in the optional `GRADLE_PROPERTIES` secret, one `NAME=value` per
+line, as the Android build does. A caller can't combine `secrets: inherit`
+with a secret of its own, so it names the five Play secrets too (see the top
+of `android-play.yml`). Only the secrets named reach the workflow, never all
+of the repo's. The run's log warns about any that are empty.
 
 For an Android app that lives in a subfolder of a repo it shares with other
 platforms, pass `working-directory` (the folder with `settings.gradle.kts`) and

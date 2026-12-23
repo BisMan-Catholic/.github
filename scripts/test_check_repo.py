@@ -191,6 +191,30 @@ class CheckRepoTest(unittest.TestCase):
         )
         self.assertEqual(self.run_check().errors, [])
 
+    def test_android_play_may_name_its_secrets(self) -> None:
+        shared = "BisMan-Catholic/.github/.github/workflows"
+        names = [
+            "PLAY_UPLOAD_KEYSTORE",
+            "PLAY_UPLOAD_KEYSTORE_PASSWORD",
+            "PLAY_UPLOAD_KEY_ALIAS",
+            "PLAY_UPLOAD_KEY_PASSWORD",
+        ]
+        lines = "".join(f"      {n}: ${{{{ secrets.{n} }}}}\n" for n in names)
+        play = self.repo / ".github" / "workflows" / "android-play.yml"
+        play.write_text(
+            f"name: Google Play\non: push\njobs:\n  play:\n"
+            f"    uses: {shared}/android-play.yml@main\n    secrets:\n{lines}",
+            encoding="utf-8",
+        )
+        self.assertIn("android-play.yml: needs 'secrets: inherit'", self.messages())
+        play.write_text(
+            play.read_text(encoding="utf-8")
+            + "      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}\n"
+            + "      GRADLE_PROPERTIES: |\n        API_TOKEN=${{ secrets.API_TOKEN }}\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_check().errors, [])
+
     def test_android_app_is_built_in_build_yml(self) -> None:
         (self.repo / "android").mkdir()
         (self.repo / "android" / "settings.gradle.kts").write_text("", encoding="utf-8")
