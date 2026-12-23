@@ -74,6 +74,14 @@ on:
         description: The macOS runner with Xcode 27. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
         type: string
         default: '["self-hosted", "macOS", "ARM64"]'
+      fallback-runner:
+        description: >-
+          GitHub's Mac to use when none of the organization's Macs named by runner is
+          online (needs the RUNNER_STATUS_TOKEN secret). Blank always waits for them.
+          The default, xcode-27, is the organization's GitHub-hosted larger runner
+          with Xcode 27, which the Apple jobs used before the Mac mini.
+        type: string
+        default: xcode-27
       fork-runner:
         description: >-
           The macOS runner for a pull request from a fork: one GitHub-hosted label, so code
@@ -81,6 +89,9 @@ on:
           for public repositories.
         type: string
         default: macos-26
+    secrets:
+      RUNNER_STATUS_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -97,7 +108,65 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       project: ${{ steps.plan.outputs.project }}
       packages: ${{ steps.plan.outputs.packages }}
+      runner: ${{ steps.runner.outputs.runner }}
     steps:
+      # The runner input names the organization's own Macs. When none of them is
+      # online (a Mac asleep, off or disconnected), the Apple jobs run on
+      # fallback-runner, GitHub's Mac, instead of waiting. Reading the
+      # organization's runners needs the RUNNER_STATUS_TOKEN secret; without it,
+      # or if GitHub can't be asked, the jobs wait for the organization's Macs.
+      - name: Pick the Mac runner
+        id: runner
+        env:
+          RUNNER_INPUT: ${{ inputs.runner }}
+          FALLBACK: ${{ inputs.fallback-runner }}
+          TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          raw = os.environ["RUNNER_INPUT"].strip()
+          labels = json.loads(raw) if raw.startswith("[") else [raw]
+          chosen = labels
+          fallback = os.environ["FALLBACK"].strip()
+          if "self-hosted" in labels and fallback:
+              token = os.environ.get("TOKEN", "")
+              if not token:
+                  print("::notice::No RUNNER_STATUS_TOKEN secret, so the job waits for the organization's Macs even if they're offline.")
+              else:
+                  request = urllib.request.Request(
+                      f"https://api.github.com/orgs/{os.environ['ORG']}/actions/runners?per_page=100",
+                      headers={
+                          "Authorization": f"Bearer {token}",
+                          "Accept": "application/vnd.github+json",
+                          "X-GitHub-Api-Version": "2022-11-28",
+                      },
+                  )
+                  try:
+                      with urllib.request.urlopen(request, timeout=20) as response:
+                          runners = json.load(response).get("runners", [])
+                  except Exception as error:  # noqa: BLE001
+                      print(f"::warning::Couldn't read the organization's runners ({error}), so the job waits for its Macs.")
+                  else:
+                      wanted = {label.lower() for label in labels}
+                      online = [
+                          runner["name"]
+                          for runner in runners
+                          if runner.get("status") == "online"
+                          and wanted <= {label["name"].lower() for label in runner.get("labels", [])}
+                      ]
+                      if online:
+                          print(f"Using the organization's Mac: {', '.join(online)}")
+                      else:
+                          chosen = [fallback]
+                          print(f"::warning::No organization Mac with {', '.join(labels)} is online, so this runs on {fallback} (GitHub's Mac, paid minutes).")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"runner={json.dumps(chosen)}\n")
+          PY
+
       - name: Work out schemes and project
         id: plan
         env:
@@ -159,7 +228,7 @@ jobs:
     needs: plan
     # A pull request from a fork (or from a deleted fork) builds on GitHub's Mac
     # (fork-runner); everything else on the runner input, the organization's own Macs.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && inputs.fork-runner || (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && inputs.fork-runner || fromJSON(needs.plan.outputs.runner) }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -175,8 +244,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Use the newest Xcode 27 on GitHub's Mac (fork pull requests)
-        if: runner.environment == 'github-hosted' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+      - name: Use the newest Xcode 27 on GitHub's Mac
+        if: runner.environment == 'github-hosted'
         run: |
           xcode=""
           for app in /Applications/Xcode_27*.app; do
@@ -188,7 +257,7 @@ jobs:
           if [ -n "$xcode" ]; then
             sudo xcode-select -s "$xcode"
           else
-            echo "::warning::GitHub's Mac has no Xcode 27 yet, so this build uses its default Xcode."
+            echo "::warning::GitHub's Mac has no Xcode 27 yet, so this uses its default Xcode."
           fi
 
       - name: Show Xcode and SDKs

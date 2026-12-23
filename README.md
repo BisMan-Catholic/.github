@@ -124,6 +124,7 @@ The caller passes only what differs from the defaults:
 | `test-only` | | Test targets or classes to run, for example `TwoCentsTests`; blank runs all of the scheme's tests. |
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
 | `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
+| `fallback-runner` | `xcode-27` | GitHub's Mac to use when none of the organization's Macs is online. See macOS runner below. |
 | `fork-runner` | `macos-26` | The macOS runner for a pull request from a fork: one GitHub-hosted label, never the organization's Macs. It uses that Mac's newest Xcode 27 if it has one. |
 
 Build runs on every push to `main`, every pull request, and on Wednesdays.
@@ -187,6 +188,7 @@ turns the default setup off (Settings → Code security → CodeQL analysis).
 | `swift` | `false` | Also scan the Swift on a Mac. Callers usually pass `${{ github.event_name != 'pull_request' }}`, so pull requests don't wait for a Mac. |
 | `targets`, `working-directory`, `project`, `build-settings` | as in Build | The Apple schemes built for the Swift scan. |
 | `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
+| `fallback-runner` | `xcode-27` | GitHub's Mac to use when none of the organization's Macs is online. |
 
 CathedralKnights has its own `codeql.yml`, which this shared workflow follows;
 it can move to it later.
@@ -436,6 +438,31 @@ To set up a Mac, or a replacement:
    and the other Apple workflows don't run for pull requests. In
    **Organization settings → Actions → General**, set fork pull request
    workflows to **Require approval for all external contributors**.
+
+#### When the Macs are offline
+
+Before the Apple jobs start, a short Linux job asks GitHub whether any of the
+organization's Macs with the `runner` labels is online. If none is, the jobs
+run on `fallback-runner` instead (default `xcode-27`, the GitHub-hosted larger
+runner with Xcode 27, which uses paid minutes), and the run shows a warning
+saying so. A Mac that's online but busy still gets the job, which waits for
+it. A job that fails on a Mac is never run again on GitHub's, since TestFlight
+would upload the same build number twice. TestFlight signs with the saved
+certificate on either Mac, so the builds match. Pass `fallback-runner: ""` to
+always wait for the organization's Macs.
+
+Reading the organization's runners takes a token, set up once:
+
+1. **GitHub → Settings → Developer settings → Fine-grained tokens → Generate
+   new token**, resource owner BisMan-Catholic, with the organization
+   permission **Self-hosted runners: Read-only** and nothing else.
+2. Save it as the organization secret `RUNNER_STATUS_TOKEN`, available to the
+   app repositories.
+3. Build gets secrets only from callers that pass them, so each app's
+   `build.yml` passes `secrets: inherit` to `app-build.yml` (the templates do).
+   TestFlight, Screenshots and App Store Release callers already do.
+
+Without the token, the jobs always wait for the organization's Macs.
 
 The `runner` input still takes any other label, such as a GitHub-hosted
 larger runner, if the Macs are ever away.
