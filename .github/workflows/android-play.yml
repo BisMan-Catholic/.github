@@ -24,7 +24,7 @@
 #    Moving a build to closed or production testing stays a step in Play Console.
 #
 # The build and upload run on the organization's own Linux machines (the Ubuntu
-# runners in OrbStack on the Intel Mac minis) when one is online, and on GitHub's
+# runners in OrbStack) when one is online, and on GitHub's
 # Linux otherwise. See "Linux runners" in BisMan-Catholic/.github's README.
 #
 # Organization secrets it needs:
@@ -97,8 +97,7 @@ on:
       runner:
         description: >-
           The Linux runner: a label, or a JSON list of labels. The default is any of the
-          organization's own x86_64 Linux machines (the Ubuntu runners in OrbStack on the
-          Intel Mac minis).
+          organization's own x86_64 Linux machines (Ubuntu runners in OrbStack).
         type: string
         default: '["self-hosted", "Linux", "X64"]'
       fallback-runner:
@@ -143,7 +142,7 @@ jobs:
       runner: ${{ steps.pick.outputs.runner }}
     steps:
       # The runner input names the organization's own Linux machines (the Ubuntu
-      # runners in OrbStack on the Intel Mac minis). When none of them is online,
+      # runners in OrbStack). When none of them is online,
       # the job runs on fallback-runner, GitHub's Linux, instead of waiting. A pull
       # request from a fork always runs on GitHub's Linux, so code from outside
       # the organization never runs on its machines. Reading the organization's

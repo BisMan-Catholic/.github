@@ -68,7 +68,7 @@ on:
           GitHub's Mac to use when none of the organization's Macs named by runner is
           online (needs the RUNNER_STATUS_TOKEN secret). Blank always waits for them.
           The default, xcode-27, is the organization's GitHub-hosted larger runner
-          with Xcode 27, which the Apple jobs used before the Mac mini.
+          with Xcode 27, which the Apple jobs used before the organization's own Macs.
         type: string
         default: xcode-27
     secrets:
