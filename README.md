@@ -209,7 +209,7 @@ under `Changed`.
 
 | Input | Default | Use |
 | --- | --- | --- |
-| `version` | `MARKETING_VERSION` | Pass `${{ inputs.version }}` for manual runs; ignored for tags. |
+| `version` | `MARKETING_VERSION` | Pass `${{ inputs.version }}` for manual runs; ignored for tags. The release check stops the run before archiving unless the version is one to three numbers separated by periods (`1.2.3`), and warns when a manual version differs from `project.yml`. |
 | `targets` | `<repo> iOS` | One `Scheme Platform` line per app to upload (`iOS`, `macOS`, `tvOS`, `visionOS`). watchOS ships inside the iOS app. A third word, `optional`, lets that upload fail without failing the run. |
 | `only` | | One platform, for a manual run's choice; blank or `all` uploads every target. |
 | `one-runner` | `false` | Archive and upload every target in turn in one job, so a run needs one free macOS runner instead of one per target. See below. |
