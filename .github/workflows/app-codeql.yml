@@ -1,0 +1,240 @@
+# Reusable "code scanning" workflow (CodeQL) for BisMan-Catholic apps, for a repo
+# that has GitHub Code Security. No app calls it yet; an app opts in with its own
+# .github/workflows/codeql.yml:
+#
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#       branches: [main]
+#     schedule:
+#       - cron: "41 7 * * 1"
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#   jobs:
+#     codeql:
+#       uses: BisMan-Catholic/.github/.github/workflows/app-codeql.yml@main
+#       # The scans upload results, which needs these on top of contents: read.
+#       permissions:
+#         contents: read
+#         actions: read
+#         security-events: write
+#       with:
+#         languages: actions python ruby java-kotlin
+#         android-working-directory: android
+#         # A Mac runner is slow to start and costs more, so pull requests skip Swift.
+#         swift: ${{ github.event_name != 'pull_request' }}
+#         targets: |
+#           SCHEME iOS
+#           SCHEMEMac macOS
+#
+# GitHub's default code scanning setup can't scan the Apple apps, because their
+# Xcode project is made by XcodeGen and isn't in git. This workflow makes the
+# project and builds the apps itself, so an app that calls it turns the default
+# setup off (Settings → Code security → CodeQL analysis); GitHub doesn't accept
+# results from both.
+#
+# Each language in `languages` is scanned in its own Linux job. java-kotlin is
+# scanned while the Android app compiles, so it builds the app's debug APK (with
+# no build cache, so CodeQL sees every Kotlin file); every other language needs
+# no build. With `swift: true`, a Mac job runs XcodeGen and builds each scheme in
+# `targets` for its platform, with signing off as in Build, and scans the Swift.
+
+name: App code scanning
+
+on:
+  workflow_call:
+    inputs:
+      languages:
+        description: >-
+          CodeQL languages to scan on Linux, separated by spaces, for example
+          "actions python ruby java-kotlin javascript-typescript". java-kotlin
+          builds the Android app. Blank scans none.
+        type: string
+        default: "actions"
+      android-working-directory:
+        description: The folder with the Android app's settings.gradle.kts, for java-kotlin.
+        type: string
+        default: "."
+      android-module:
+        description: The Android app module to build, for java-kotlin.
+        type: string
+        default: "app"
+      java-version:
+        description: The JDK that runs Gradle, for java-kotlin.
+        type: string
+        default: "21"
+      swift:
+        description: Also scan the Swift in the Apple apps, on a Mac.
+        type: boolean
+        default: false
+      targets:
+        description: >-
+          The Apple schemes to build for the Swift scan, one "Scheme Platform"
+          pair per line (iOS, macOS, watchOS, tvOS, visionOS), as in Build. Blank
+          builds the scheme named after the repository for iOS.
+        type: string
+        default: ""
+      working-directory:
+        description: The folder with project.yml, when the Apple app isn't at the top of the repository (for example ios).
+        type: string
+        default: "."
+      project:
+        description: The generated .xcodeproj, in working-directory. Default is <repository name>.xcodeproj.
+        type: string
+        default: ""
+      build-settings:
+        description: Extra build settings for the Swift build, written as on the command line.
+        type: string
+        default: ""
+      runner:
+        description: The macOS runner with Xcode 27, for the Swift scan.
+        type: string
+        default: "xcode-27"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      - name: Work out the languages
+        id: plan
+        env:
+          LANGUAGES: ${{ inputs.languages }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+          include = []
+          for language in os.environ["LANGUAGES"].split():
+              if language == "swift":
+                  raise SystemExit("::error::Scan Swift with swift: true, not in languages.")
+              if not re.fullmatch(r"[a-z-]+", language):
+                  raise SystemExit(f"::error::Bad language {language!r} in languages.")
+              mode = "manual" if language == "java-kotlin" else "none"
+              include.append({"language": language, "build-mode": mode})
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"matrix={json.dumps({'include': include})}\n")
+              out.write(f"any={'true' if include else 'false'}\n")
+          print(json.dumps(include, indent=2))
+          PY
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - if: matrix.language == 'java-kotlin'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build the Android app
+        if: matrix.language == 'java-kotlin'
+        working-directory: ${{ inputs.android-working-directory }}
+        env:
+          MODULE: ${{ inputs.android-module }}
+        # A fresh compile (no build cache), so CodeQL sees every Kotlin file.
+        run: ./gradlew ":$MODULE:assembleDebug" --no-build-cache --no-configuration-cache -PckVersionCode="$GITHUB_RUN_NUMBER"
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  swift:
+    name: Analyze (swift)
+    if: inputs.swift
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: manual
+
+      - name: Make the Xcode project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+
+      - name: Build the apps
+        env:
+          TARGETS: ${{ inputs.targets }}
+          PROJECT: ${{ inputs.project }}
+          SETTINGS: ${{ inputs.build-settings }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -o pipefail
+          project="${PROJECT:-$REPO_NAME.xcodeproj}"
+          # Extra build settings are split the way the shell would, quotes and all.
+          eval "settings=($SETTINGS)"
+          targets="$TARGETS"
+          if [ -z "${targets//[[:space:]]/}" ]; then
+            targets="$REPO_NAME iOS"
+          fi
+          while read -r scheme platform _; do
+            [ -n "$scheme" ] || continue
+            case "$platform" in
+              macOS) destination="generic/platform=macOS" ;;
+              iOS|watchOS|tvOS|visionOS) destination="generic/platform=$platform Simulator" ;;
+              *) echo "::error::Bad targets line '$scheme $platform': use 'Scheme Platform'"; exit 1 ;;
+            esac
+            echo "::group::$scheme ($platform)"
+            xcodebuild build \
+              -project "$project" \
+              -scheme "$scheme" \
+              -configuration Debug \
+              -destination "$destination" \
+              -derivedDataPath "$RUNNER_TEMP/dd" \
+              CODE_SIGNING_ALLOWED=NO \
+              COMPILER_INDEX_STORE_ENABLE=NO \
+              "${settings[@]}" \
+              | xcbeautify --renderer github-actions
+            echo "::endgroup::"
+          done <<< "$targets"
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:swift
