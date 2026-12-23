@@ -315,6 +315,12 @@ jobs:
           fi
           echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
+      - name: Show Xcode and SDKs
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version), macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
+
       - name: Install XcodeGen and xcbeautify
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -334,7 +340,9 @@ jobs:
             # Signed ad hoc (entitlements included), so no certificate is needed;
             # the export below signs it with Apple's cloud-managed distribution
             # certificate.
-            sign_args=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER=)
+            # PROVISIONING_PROFILE_REQUIRED=NO: without it, the self-hosted Mac's Xcode refused an ad
+            # hoc archive with "requires a provisioning profile" for every target.
+            sign_args=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE_REQUIRED=NO)
           elif [ "$SIGNING" = automatic ]; then
             sign_args=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
               -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
