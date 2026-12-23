@@ -27,11 +27,12 @@ every repository: they all call these workflows at `@main`.
 | [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml) | Reusable Android build, a job in each Android app's `build.yml`: unit tests, Android lint, a debug APK and an unsigned release bundle. Optional `GRADLE_PROPERTIES` secret for settings an app compiles in. |
 | [`.github/workflows/android-play.yml`](.github/workflows/android-play.yml) | Reusable Google Play upload: release check on the tag, then a release bundle signed with the upload key, uploaded to the internal testing track as a draft. Optional `gradle-property-secrets` input for settings the release build compiles in. |
 | [`.github/workflows/android-play-assets.yml`](.github/workflows/android-play-assets.yml) | Reusable Google Play listing assets: icon, feature graphic and emulator screenshots, attached to the run. Never uploads. |
+| [`.github/actions/shared-files/`](.github/actions/shared-files/action.yml) | Copies this repository's scripts and templates into a shared workflow's job (as `.shared`). Works while this repository is private, with no token. |
 | [`.github/workflows/self-check.yml`](.github/workflows/self-check.yml) | CI for this repository: actionlint, ruff, and the checker's tests. |
 | [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE), [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) | Organization-wide issue forms and pull request template. GitHub uses them for every repository that has none of its own. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`SUPPORT.md`](SUPPORT.md) | Organization-wide community health files, used the same way. |
 | [`scripts/check_repo.py`](scripts/check_repo.py) | The standards checker (Python standard library only). |
-| [`scripts/pick_simulator.py`](scripts/pick_simulator.py), [`scripts/collect_screenshots.py`](scripts/collect_screenshots.py), [`scripts/asc_version_state.py`](scripts/asc_version_state.py), [`scripts/upload_imessage_screenshots.py`](scripts/upload_imessage_screenshots.py) | Helpers the shared workflows check out: pick the newest simulator, turn UI test attachments into App Store screenshots, check that the App Store version can still take screenshots before uploading, and upload iMessage app screenshots. |
+| [`scripts/pick_simulator.py`](scripts/pick_simulator.py), [`scripts/collect_screenshots.py`](scripts/collect_screenshots.py), [`scripts/asc_version_state.py`](scripts/asc_version_state.py), [`scripts/upload_imessage_screenshots.py`](scripts/upload_imessage_screenshots.py) | Helpers the shared workflows copy in with `shared-files`: pick the newest simulator, turn UI test attachments into App Store screenshots, check that the App Store version can still take screenshots before uploading, and upload iMessage app screenshots. |
 | [`templates/repo/`](templates/repo) | The files a new app repository starts from. |
 | [`templates/CLAUDE.shared.md`](templates/CLAUDE.shared.md) | The shared rules block at the end of every repository's `CLAUDE.md`. |
 | [`workflow-templates/`](workflow-templates) | The caller workflows as organization starter workflows (**Actions → New workflow**). |
@@ -295,6 +296,13 @@ finished.
   copied from `templates/CLAUDE.shared.md`. **AGENTS.md** points to it.
 
 ## One-time setup
+
+### This repository
+
+This repository is private. So that every app repository can still call its
+workflows and the `shared-files` action, set **Settings → Actions → General →
+Access** to **Accessible from repositories in the 'BisMan-Catholic'
+organization**. Without it, every caller fails before its first job starts.
 
 ### Organization secrets
 

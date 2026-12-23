@@ -1,0 +1,38 @@
+# Copies this repository's scripts and templates into the calling job's
+# workspace, for the reusable workflows here. Used instead of actions/checkout
+# so the shared workflows keep working while BisMan-Catholic/.github is
+# private: GitHub downloads an action's repository under the organization's
+# Actions access setting (Settings → Actions → General → Access → "Accessible
+# from repositories in the 'BisMan-Catholic' organization"), with no token,
+# whereas checking out a private repository needs one.
+#
+#   - uses: BisMan-Catholic/.github/.github/actions/shared-files@main
+#     with:
+#       path: .shared
+
+name: Shared files
+description: Copy BisMan-Catholic/.github (scripts and templates) into the workspace.
+
+inputs:
+  path:
+    description: Folder in the workspace to copy into.
+    default: .shared
+
+runs:
+  using: composite
+  steps:
+    - name: Copy the shared files
+      shell: bash
+      env:
+        # This file is at .github/actions/shared-files/ in the downloaded repository.
+        SOURCE: ${{ github.action_path }}/../../..
+        DEST: ${{ github.workspace }}/${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$DEST"
+        cp -R "$SOURCE"/. "$DEST"/
+        if [ ! -f "$DEST/scripts/check_repo.py" ]; then
+          echo "::error::The shared files weren't copied: $DEST/scripts/check_repo.py is missing."
+          exit 1
+        fi
+        echo "Shared files from $(cd "$SOURCE" && pwd) copied to $DEST"
