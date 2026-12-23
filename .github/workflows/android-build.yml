@@ -13,6 +13,13 @@
 #   jobs:
 #     build:
 #       uses: BisMan-Catholic/.github/.github/workflows/android-build.yml@main
+#       # Lets it check whether the organization's Linux machines are online.
+#       secrets: inherit
+#
+# It runs on the organization's own Linux machines (the Ubuntu runners in
+# OrbStack on the Intel Mac minis) when one is online and the caller passes the
+# RUNNER_STATUS_TOKEN secret, and on GitHub's Linux otherwise, always for a pull
+# request from a fork. See "Linux runners" in BisMan-Catholic/.github's README.
 #
 # Runs the unit tests and Android lint, then builds the debug APK and an
 # unsigned release bundle (with R8), so a broken release build shows up before
@@ -30,6 +37,7 @@
 #     secrets:
 #       GRADLE_PROPERTIES: |
 #         API_TOKEN=${{ secrets.API_TOKEN }}
+#       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 #
 # Pull requests from forks get no secrets, so they build without them.
 
@@ -50,9 +58,26 @@ on:
         description: The JDK that runs Gradle.
         type: string
         default: "21"
+      runner:
+        description: >-
+          The Linux runner: a label, or a JSON list of labels. The default is any of the
+          organization's own x86_64 Linux machines (the Ubuntu runners in OrbStack on the
+          Intel Mac minis).
+        type: string
+        default: '["self-hosted", "Linux", "X64"]'
+      fallback-runner:
+        description: >-
+          GitHub's Linux to use when none of the organization's Linux machines is online,
+          when the RUNNER_STATUS_TOKEN secret isn't passed, and for pull requests from
+          forks. Blank waits for the organization's machines (a fork still uses ubuntu-latest).
+        type: string
+        default: ubuntu-latest
     secrets:
       GRADLE_PROPERTIES:
         description: Gradle properties kept out of git, one NAME=value per line, for this run only.
+        required: false
+      RUNNER_STATUS_TOKEN:
+        description: Lets the workflow check whether the organization's Linux machines are online.
         required: false
 
 permissions:
@@ -63,9 +88,84 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  runner:
+    name: Pick the Linux runner
+    runs-on: ubuntu-latest
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      # The runner input names the organization's own Linux machines (the Ubuntu
+      # runners in OrbStack on the Intel Mac minis). When none of them is online,
+      # the job runs on fallback-runner, GitHub's Linux, instead of waiting. A pull
+      # request from a fork always runs on GitHub's Linux, so code from outside
+      # the organization never runs on its machines. Reading the organization's
+      # runners needs the RUNNER_STATUS_TOKEN secret; without it, or if GitHub
+      # can't be asked, the job runs on GitHub's Linux.
+      - name: Pick the Linux runner
+        id: pick
+        env:
+          RUNNER_INPUT: ${{ inputs.runner }}
+          FALLBACK: ${{ inputs.fallback-runner }}
+          TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+          FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          raw = os.environ["RUNNER_INPUT"].strip()
+          labels = json.loads(raw) if raw.startswith("[") else [raw] if raw else []
+          fallback = os.environ["FALLBACK"].strip()
+          hosted = fallback if fallback and "self-hosted" not in fallback.lower() and not fallback.startswith("[") else "ubuntu-latest"
+          chosen = labels or [hosted]
+          if "self-hosted" in (label.lower() for label in labels):
+              token = os.environ.get("TOKEN", "")
+              if os.environ["FORK_PR"] == "true":
+                  chosen = [hosted]
+                  print(f"A pull request from a fork runs on {hosted} (GitHub's Linux), never the organization's machines.")
+              elif not fallback:
+                  print("No fallback runner, so the job waits for the organization's Linux machines.")
+              elif not token:
+                  chosen = [fallback]
+                  print(f"::notice::No RUNNER_STATUS_TOKEN secret, so this runs on {fallback} (GitHub's Linux).")
+              else:
+                  request = urllib.request.Request(
+                      f"https://api.github.com/orgs/{os.environ['ORG']}/actions/runners?per_page=100",
+                      headers={
+                          "Authorization": f"Bearer {token}",
+                          "Accept": "application/vnd.github+json",
+                          "X-GitHub-Api-Version": "2022-11-28",
+                      },
+                  )
+                  try:
+                      with urllib.request.urlopen(request, timeout=20) as response:
+                          runners = json.load(response).get("runners", [])
+                  except Exception as error:  # noqa: BLE001
+                      chosen = [fallback]
+                      print(f"::notice::Couldn't read the organization's runners ({error}), so this runs on {fallback} (GitHub's Linux).")
+                  else:
+                      wanted = {label.lower() for label in labels}
+                      online = [
+                          runner["name"]
+                          for runner in runners
+                          if runner.get("status") == "online"
+                          and wanted <= {label["name"].lower() for label in runner.get("labels", [])}
+                      ]
+                      if online:
+                          print(f"Using the organization's Linux machines: {', '.join(online)}")
+                      else:
+                          chosen = [fallback]
+                          print(f"::notice::No organization Linux machine with {', '.join(labels)} is online, so this runs on {fallback} (GitHub's Linux).")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"runner={json.dumps(chosen)}\n")
+          PY
+
   build:
     name: Build and test
-    runs-on: ubuntu-latest
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.runner) }}
     timeout-minutes: 40
     defaults:
       run:
@@ -81,6 +181,17 @@ jobs:
           java-version: ${{ inputs.java-version }}
 
       - uses: gradle/actions/setup-gradle@v6
+
+      # GitHub's Linux has the Android SDK; the organization's machines have it
+      # where their setup put it (see "Linux runners" in BisMan-Catholic/.github's README).
+      - name: Android SDK
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "$ANDROID_HOME" ]; then
+            echo "::error::$RUNNER_NAME has no Android SDK: set ANDROID_HOME in the runner's .env (see \"Linux runners\" in BisMan-Catholic/.github's README)."
+            exit 1
+          fi
+          echo "Android SDK at $ANDROID_HOME"
 
       - name: Gradle properties from the GRADLE_PROPERTIES secret
         env:
