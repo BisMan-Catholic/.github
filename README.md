@@ -100,8 +100,8 @@ in `docs/RELEASING.md`; the shared steps are below.
   in `ios/`, next to its server), every shared workflow takes
   `working-directory: ios`; `fastlane/`, the docs and `.github/` stay at the
   top.
-- Builds run on the self-hosted Mac mini, labeled `mac-mini` (the `runner`
-  input changes it; see One-time setup).
+- Builds run on the organization's self-hosted Apple silicon Macs (the
+  `runner` input changes it; see One-time setup).
 - Swift and SwiftUI; data in Core Data or SwiftData with CloudKit. Core Data
   where the app shares a store with another iCloud user, since SwiftData's
   CloudKit sync can't.
@@ -123,7 +123,7 @@ The caller passes only what differs from the defaults:
 | `test` | `false` | Also run each iOS scheme's tests on the newest iPhone Pro simulator (with the newest crash report if they fail). |
 | `test-only` | | Test targets or classes to run, for example `TwoCentsTests`; blank runs all of the scheme's tests. |
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
-| `runner` | `mac-mini` | The macOS runner's label. |
+| `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
 
 Build runs on every push to `main`, every pull request, and on Wednesdays.
 
@@ -185,7 +185,7 @@ turns the default setup off (Settings → Code security → CodeQL analysis).
 | `android-working-directory`, `android-module`, `java-version` | `.`, `app`, `21` | The Android app, for `java-kotlin`. |
 | `swift` | `false` | Also scan the Swift on a Mac. Callers usually pass `${{ github.event_name != 'pull_request' }}`, so pull requests don't wait for a Mac. |
 | `targets`, `working-directory`, `project`, `build-settings` | as in Build | The Apple schemes built for the Swift scan. |
-| `runner` | `mac-mini` | The macOS runner's label. |
+| `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
 
 CathedralKnights has its own `codeql.yml`, which this shared workflow follows;
 it can move to it later.
@@ -381,32 +381,41 @@ code uploaded so codes keep going up.
 
 ### macOS runner
 
-Every Apple job runs on a self-hosted Mac mini (Apple silicon) registered to
-the BisMan-Catholic organization with the label `mac-mini`. Self-hosted jobs
-don't use GitHub's paid macOS minutes; the small Linux jobs around them still
-run on GitHub's own runners. The Mac runs one job at a time, so the others
-wait in line. To set it up, or to set up a replacement:
+The Apple jobs run on self-hosted Macs registered to the BisMan-Catholic
+organization. Self-hosted jobs don't use GitHub's paid macOS minutes; the
+small Linux jobs around them still run on GitHub's own runners. Each Mac runs
+one job at a time, and the others wait in line.
+
+Xcode 27 installs and runs only on Apple silicon, so every job that builds
+asks for `["self-hosted", "macOS", "ARM64"]`, labels GitHub gives each
+runner by itself. An Intel Mac (it carries `X64` instead) never gets those
+jobs. It can take App Store Release, which asks for any self-hosted Mac,
+because submitting for review needs fastlane but no Xcode.
+
+To set up a Mac, or a replacement:
 
 1. **Organization settings → Actions → Runners → New runner → New
-   self-hosted runner**, macOS, ARM64. Run the commands it shows on the Mac,
-   and add the label `mac-mini` when `./config.sh` asks for labels.
+   self-hosted runner**, macOS, with ARM64 or x64 to match the Mac. Run the
+   commands it shows on the Mac. No extra labels are needed.
 2. `./svc.sh install` and `./svc.sh start`, so the runner starts after a
    restart. It runs as the signed-in user, so turn on automatic login, and
    in **System Settings → Energy** turn on **Prevent automatic sleeping** and
    **Start up automatically after a power failure**.
-3. Install Xcode 27, then `sudo xcode-select -s /Applications/Xcode.app`,
+3. Apple silicon only: install Xcode 27 (it needs macOS Tahoe 26.6 or later),
+   then `sudo xcode-select -s /Applications/Xcode.app`,
    `sudo xcodebuild -license accept`, `xcodebuild -runFirstLaunch`, and the
    simulators: `xcodebuild -downloadPlatform iOS`, `watchOS` and `tvOS`.
-4. Install [Homebrew](https://brew.sh), then `brew install xcodegen
-   xcbeautify ruby` (the jobs install XcodeGen and xcbeautify if they're
-   missing, but not Ruby, which screenshot uploads and App Store Release need).
-5. For Mac screenshots, run `sudo automationmodetool
+   For Mac screenshots, run `sudo automationmodetool
    enable-automationmode-without-authentication` once.
-6. In the **Default** runner group, leave **Allow public repositories** off,
-   so a pull request from a fork can never run on the Mac.
+4. Install [Homebrew](https://brew.sh), then `brew install ruby` on every
+   Mac, and `brew install xcodegen xcbeautify` on Apple silicon (the jobs
+   install those two if they're missing, but not Ruby, which screenshot
+   uploads and App Store Release need).
+5. In the **Default** runner group, leave **Allow public repositories** off,
+   so a pull request from a fork can never run on the Macs.
 
 The `runner` input still takes any other label, such as a GitHub-hosted
-larger runner, if the Mac is ever away.
+larger runner, if the Macs are ever away.
 
 ### Each app repository
 

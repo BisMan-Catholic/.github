@@ -70,9 +70,9 @@ on:
         type: string
         default: ""
       runner:
-        description: The macOS runner with Xcode 27 (the self-hosted Mac mini, by its label).
+        description: The macOS runner with Xcode 27. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
         type: string
-        default: "mac-mini"
+        default: '["self-hosted", "macOS", "ARM64"]'
 
 permissions:
   contents: read
@@ -143,7 +143,7 @@ jobs:
   build:
     name: Build (${{ matrix.scheme }})
     needs: plan
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
