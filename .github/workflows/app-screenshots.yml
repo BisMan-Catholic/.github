@@ -165,9 +165,9 @@ on:
         type: string
         default: ""
       runner:
-        description: The macOS runner with Xcode 27 (the self-hosted Mac mini, by its label).
+        description: The macOS runner with Xcode 27. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
         type: string
-        default: "mac-mini"
+        default: '["self-hosted", "macOS", "ARM64"]'
     secrets:
       ASC_KEY_ID:
         required: false
@@ -182,7 +182,7 @@ permissions:
 jobs:
   screenshots:
     name: Screenshots (${{ inputs.mode }})
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner }}
     timeout-minutes: 180
     # Screenshots never fail the run that called them. The images are always
     # attached to the run, even when the upload doesn't succeed.
@@ -464,10 +464,14 @@ jobs:
       - name: Install gems (self-hosted runner)
         if: ${{ !cancelled() && inputs.upload && runner.environment == 'self-hosted' }}
         run: |
-          if [ -x /opt/homebrew/opt/ruby/bin/ruby ]; then
-            export PATH="/opt/homebrew/opt/ruby/bin:$PATH"
-            echo /opt/homebrew/opt/ruby/bin >> "$GITHUB_PATH"
-          fi
+          # Homebrew keeps its Ruby off the PATH: /opt/homebrew on Apple silicon, /usr/local on Intel.
+          for dir in /opt/homebrew/opt/ruby/bin /usr/local/opt/ruby/bin; do
+            if [ -x "$dir/ruby" ]; then
+              export PATH="$dir:$PATH"
+              echo "$dir" >> "$GITHUB_PATH"
+              break
+            fi
+          done
           if ! command -v bundle >/dev/null; then
             echo "::error::This runner has no Ruby with Bundler. On the Mac, run: brew install ruby"
             exit 1
