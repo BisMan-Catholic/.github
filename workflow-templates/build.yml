@@ -15,6 +15,8 @@ permissions:
 jobs:
   build:
     uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
+    # Lets Build check whether the organization's Macs are online (RUNNER_STATUS_TOKEN).
+    secrets: inherit
     # Only what differs from the defaults (the scheme named after the repo, for iOS).
     # with:
     #   targets: |
