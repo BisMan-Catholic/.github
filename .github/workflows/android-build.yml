@@ -16,8 +16,8 @@
 #       # Lets it check whether the organization's Linux machines are online.
 #       secrets: inherit
 #
-# It runs on the organization's own Linux machines (the Ubuntu runners in
-# OrbStack) when one is online and the caller passes the
+# It runs on the organization's own Linux machines (the self-hosted
+# Ubuntu runners) when one is online and the caller passes the
 # RUNNER_STATUS_TOKEN secret, and on GitHub's Linux otherwise, always for a pull
 # request from a fork. See "Linux runners" in BisMan-Catholic/.github's README.
 #
@@ -61,7 +61,7 @@ on:
       runner:
         description: >-
           The Linux runner: a label, or a JSON list of labels. The default is any of the
-          organization's own x86_64 Linux machines (Ubuntu runners in OrbStack).
+          organization's own x86_64 Linux machines (self-hosted Ubuntu runners).
         type: string
         default: '["self-hosted", "Linux", "X64"]'
       fallback-runner:
@@ -93,8 +93,8 @@ jobs:
     outputs:
       runner: ${{ steps.pick.outputs.runner }}
     steps:
-      # The runner input names the organization's own Linux machines (the Ubuntu
-      # runners in OrbStack). When none of them is online,
+      # The runner input names the organization's own Linux machines (the self-hosted
+      # Ubuntu runners). When none of them is online,
       # the job runs on fallback-runner, GitHub's Linux, instead of waiting. A pull
       # request from a fork always runs on GitHub's Linux, so code from outside
       # the organization never runs on its machines. Reading the organization's
@@ -179,7 +179,7 @@ jobs:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # GitHub's Linux has the Android SDK; the organization's machines have it
       # where their setup put it (see "Linux runners" in BisMan-Catholic/.github's README).

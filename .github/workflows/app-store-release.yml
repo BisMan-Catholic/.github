@@ -224,7 +224,7 @@ jobs:
             exit 1
           fi
 
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: runner.environment == 'github-hosted'
         with:
           ruby-version: "3.4"

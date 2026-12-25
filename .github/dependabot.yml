@@ -1,5 +1,8 @@
 # Keep the actions used by the shared workflows current. Every app repo calls
 # these workflows at @main, so an update merged here reaches all of them.
+# Actions from outside GitHub are pinned to an exact commit, with the version in
+# a comment after it, so a moved tag can't change what runs; Dependabot updates
+# both together.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
