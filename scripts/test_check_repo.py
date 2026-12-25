@@ -215,6 +215,18 @@ class CheckRepoTest(unittest.TestCase):
         )
         self.assertEqual(self.run_check().errors, [])
 
+    def test_testflight_may_name_its_secrets(self) -> None:
+        names = ["ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_P8"]
+        lines = "".join(f"      {n}: ${{{{ secrets.{n} }}}}\n" for n in names)
+        self.edit(".github/workflows/testflight.yml", "    secrets: inherit\n", f"    secrets:\n{lines}")
+        self.assertIn("testflight.yml: needs 'secrets: inherit'", self.messages())
+        self.edit(
+            ".github/workflows/testflight.yml",
+            lines,
+            lines + "      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}\n",
+        )
+        self.assertEqual(self.run_check().errors, [])
+
     def test_android_app_is_built_in_build_yml(self) -> None:
         (self.repo / "android").mkdir()
         (self.repo / "android" / "settings.gradle.kts").write_text("", encoding="utf-8")

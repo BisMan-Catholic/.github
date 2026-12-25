@@ -62,9 +62,14 @@ OPTIONAL_CALLERS = {
 RETIRED_WORKFLOWS = {"ci.yml", "release.yml", "release-check.yml"}
 
 # Shared workflows whose callers may name each organization secret instead of
-# 'secrets: inherit', so they can also pass a secret of their own (such as
-# GRADLE_PROPERTIES). The names that must all be there.
+# 'secrets: inherit', so the workflow gets only the secrets it uses (and the
+# caller can add one of its own, such as GRADLE_PROPERTIES). The names that
+# must all be there.
+ASC_SECRETS = ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_P8")
 PASSED_BY_NAME = {
+    "app-testflight.yml": (*ASC_SECRETS, "APPLE_TEAM_ID"),
+    "app-store-release.yml": ASC_SECRETS,
+    "app-screenshots.yml": ASC_SECRETS,
     "android-play.yml": (
         "PLAY_UPLOAD_KEYSTORE",
         "PLAY_UPLOAD_KEYSTORE_PASSWORD",

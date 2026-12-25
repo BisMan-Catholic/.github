@@ -56,10 +56,13 @@ each repository's Validate run: errors fail the run, warnings don't.
                              as its own job (see Build below)
     validate.yml             calls app-validate.yml@main
     draft-release.yml        calls app-draft-release.yml@main
-    testflight.yml           calls app-testflight.yml@main, secrets: inherit
+    testflight.yml           calls app-testflight.yml@main, secrets: inherit or the
+                             App Store Connect secrets and APPLE_TEAM_ID by name
                              (and screenshots.yml after it, if the app has one)
-    app-store-release.yml    calls app-store-release.yml@main, secrets: inherit
+    app-store-release.yml    calls app-store-release.yml@main, secrets: inherit or the
+                             App Store Connect secrets by name
     screenshots.yml          optional: calls app-screenshots.yml@main, secrets: inherit
+                             or the App Store Connect secrets by name
     android-play.yml         Android apps on Google Play: calls android-play.yml@main,
                              secrets: inherit
     android-play-assets.yml  optional: calls android-play-assets.yml@main
