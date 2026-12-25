@@ -543,7 +543,7 @@ jobs:
             fastlane/custom-product-pages
           if-no-files-found: warn
 
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: ${{ !cancelled() && inputs.upload && runner.environment == 'github-hosted' }}
         with:
           ruby-version: "3.4"
