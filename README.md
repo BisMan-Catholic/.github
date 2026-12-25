@@ -416,11 +416,9 @@ organization. Self-hosted jobs don't use GitHub's paid macOS minutes; the
 small Linux jobs around them still run on GitHub's own runners. Each Mac runs
 one job at a time, and the others wait in line.
 
-Xcode 27 installs and runs only on Apple silicon, and Homebrew (for Ruby,
-XcodeGen and xcbeautify) no longer installs on Intel Macs, so every job asks
-for `["self-hosted", "macOS", "ARM64"]`, labels GitHub gives each runner by
-itself. An Intel Mac carries `X64` instead and never gets a job, so it isn't
-worth registering.
+Xcode 27 installs and runs only on Apple silicon, so every job asks for
+`["self-hosted", "macOS", "ARM64"]`, labels GitHub gives each runner by
+itself. A runner without them never gets an Apple job.
 
 To set up a Mac, or a replacement:
 
@@ -501,9 +499,8 @@ larger runner, if the Macs are ever away.
 
 ### Linux runners
 
-The organization's own Linux runners are x86_64 Ubuntu machines in
-[OrbStack](https://orbstack.dev), each with a GitHub Actions runner in it. The
-long Linux jobs run there: the Android build (`android-build.yml`) and the
+The organization's own Linux runners are isolated x86_64 Ubuntu machines,
+each with a GitHub Actions runner in it. The long Linux jobs run there: the Android build (`android-build.yml`) and the
 Google Play upload (`android-play.yml`). Each asks for `["self-hosted",
 "Linux", "X64"]`, labels GitHub gives these runners by itself, so no Mac ever
 matches them.
@@ -517,23 +514,16 @@ still gets the job, which waits for it. The small jobs (Plan, Changes,
 Validate, Draft release, the release checks) stay on GitHub's Linux: the job
 that would pick a machine for them runs there anyway, so moving them saves
 nothing. The Play listing assets also stay there, since the Android emulator
-needs KVM, which these OrbStack machines don't have.
+needs KVM, which these runners don't offer.
 
 To set up a Linux runner, or a replacement:
 
-1. In OrbStack's **Settings → General**, turn on **Start at login**. As for the
-   macOS runners, turn on automatic login, and in **System Settings → Energy** turn on
-   **Prevent automatic sleeping** and **Start up automatically after a power
-   failure**.
-2. Make an isolated Ubuntu 24.04 machine, so jobs can't see the Mac's files:
-
-   ```sh
-   orb create --isolated ubuntu:noble gh-runner
-   ```
-
-   24.04 matches the images `ruby/setup-ruby` builds Ruby for. The jobs ask for
-   `X64`, so the Mac needs an Intel chip, where the machine is x86_64.
-3. Open a root shell in it with `orb -m gh-runner -u root` and run:
+1. Make an x86_64 Ubuntu 24.04 machine, a virtual machine if it shares a
+   computer, kept apart from that computer's files so jobs can't see them.
+   24.04 matches the images `ruby/setup-ruby` builds Ruby for, and the jobs
+   ask for `X64`. Have it start again by itself after a restart or a power
+   failure, and keep it from sleeping.
+2. Open a root shell in it and run:
 
    ```sh
    apt-get update
@@ -545,7 +535,7 @@ To set up a Linux runner, or a replacement:
 
    The jobs run as `runner`, which has no `sudo`. `ruby/setup-ruby` needs
    that user name, `/home/runner` and a writable `/opt/hostedtoolcache`.
-4. Install the Android SDK as `runner` (`su - runner`). Copy the link for
+3. Install the Android SDK as `runner` (`su - runner`). Copy the link for
    **Command line tools only**, Linux, from
    [developer.android.com/studio](https://developer.android.com/studio#command-tools), then:
 
@@ -558,20 +548,20 @@ To set up a Linux runner, or a replacement:
    ```
 
    Gradle downloads the platforms and build tools each app needs.
-5. Still as `runner`, in `~/actions-runner`: **Organization settings → Actions
+4. Still as `runner`, in `~/actions-runner`: **Organization settings → Actions
    → Runners → New runner → New self-hosted runner**, Linux, x64. Run its
    Download and Configure commands. Name each machine so you can tell them
-   apart (for example `mini-2-linux`); no extra labels are needed.
-6. Tell the jobs where the SDK and the tool cache are:
+   apart (for example `linux-1`); no extra labels are needed.
+5. Tell the jobs where the SDK and the tool cache are:
 
    ```sh
    printf '%s\n' ANDROID_HOME=/opt/android-sdk RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
      AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache >> ~/actions-runner/.env
    ```
-7. Back as root, start the runner as a service that comes back after a
+6. Back as root, start the runner as a service that comes back after a
    restart: `cd /home/runner/actions-runner && ./svc.sh install runner &&
    ./svc.sh start`.
-8. Restart the Mac and check that the runner shows **Idle** under
+7. Restart the machine and check that the runner shows **Idle** under
    **Organization settings → Actions → Runners**.
 
 The runners are in the **Default** group, whose **Allow public repositories**
