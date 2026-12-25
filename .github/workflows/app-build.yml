@@ -82,6 +82,13 @@ on:
           with Xcode 27, which the Apple jobs used before the organization's own Macs.
         type: string
         default: xcode-27
+      use-fallback-runner:
+        description: >-
+          Run on fallback-runner, GitHub's Mac (paid minutes), without checking whether the
+          organization's Macs are online: for a run where they're online but stuck or too
+          slow. Callers pass it from a checkbox on Run workflow (workflow_dispatch).
+        type: boolean
+        default: false
       fork-runner:
         description: >-
           The macOS runner for a pull request from a fork: one GitHub-hosted label, so code
@@ -115,11 +122,13 @@ jobs:
       # fallback-runner, GitHub's Mac, instead of waiting. Reading the
       # organization's runners needs the RUNNER_STATUS_TOKEN secret; without it,
       # or if GitHub can't be asked, the jobs wait for the organization's Macs.
+      # use-fallback-runner skips the check and always runs on fallback-runner.
       - name: Pick the Mac runner
         id: runner
         env:
           RUNNER_INPUT: ${{ inputs.runner }}
           FALLBACK: ${{ inputs.fallback-runner }}
+          FORCE_FALLBACK: ${{ inputs.use-fallback-runner }}
           TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           ORG: ${{ github.repository_owner }}
         run: |
@@ -132,7 +141,12 @@ jobs:
           labels = json.loads(raw) if raw.startswith("[") else [raw]
           chosen = labels
           fallback = os.environ["FALLBACK"].strip()
-          if "self-hosted" in labels and fallback:
+          if os.environ.get("FORCE_FALLBACK") == "true":
+              if not fallback:
+                  raise SystemExit("::error::use-fallback-runner needs fallback-runner set to GitHub's Mac.")
+              chosen = [fallback]
+              print(f"::warning::Asked to run on {fallback} (GitHub's Mac, paid minutes), so the organization's Macs aren't used.")
+          elif "self-hosted" in labels and fallback:
               token = os.environ.get("TOKEN", "")
               if not token:
                   print("::notice::No RUNNER_STATUS_TOKEN secret, so the job waits for the organization's Macs even if they're offline.")
