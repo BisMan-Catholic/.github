@@ -125,6 +125,7 @@ The caller passes only what differs from the defaults:
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
 | `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
 | `fallback-runner` | `xcode-27` | GitHub's Mac to use when none of the organization's Macs is online. See macOS runner below. |
+| `use-fallback-runner` | `false` | Run on `fallback-runner` without checking the organization's Macs, for a run where they're online but stuck or too slow. Callers pass it from a **Run workflow** checkbox; see When the Macs are offline. |
 | `fork-runner` | `macos-26` | The macOS runner for a pull request from a fork: one GitHub-hosted label, never the organization's Macs. It uses that Mac's newest Xcode 27 if it has one. |
 
 Build runs on every push to `main`, every pull request, and on Wednesdays.
@@ -457,6 +458,30 @@ it. A job that fails on a Mac is never run again on GitHub's, since TestFlight
 would upload the same build number twice. TestFlight signs with the saved
 certificate on either Mac, so the builds match. Pass `fallback-runner: ""` to
 always wait for the organization's Macs.
+
+A Mac can also be online but stuck, or too slow for the job's time limit. For
+those times, `build.yml` has a **Use GitHub's Mac** checkbox on **Actions →
+Build → Run workflow**: checked, the Apple jobs go straight to
+`fallback-runner` without asking about the organization's Macs. The caller
+passes it on as `use-fallback-runner`:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      github-mac:
+        description: Use GitHub's Mac (paid minutes) instead of the organization's Macs
+        type: boolean
+        default: false
+jobs:
+  build:
+    uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
+    with:
+      use-fallback-runner: ${{ inputs.github-mac == true }}
+```
+
+Re-running a run uses the same choice it was started with, so start a new run
+to switch.
 
 Reading the organization's runners takes a token, set up once:
 
