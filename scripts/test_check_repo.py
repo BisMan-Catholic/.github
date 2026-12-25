@@ -218,7 +218,11 @@ class CheckRepoTest(unittest.TestCase):
     def test_testflight_may_name_its_secrets(self) -> None:
         names = ["ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_P8"]
         lines = "".join(f"      {n}: ${{{{ secrets.{n} }}}}\n" for n in names)
-        self.edit(".github/workflows/testflight.yml", "    secrets: inherit\n", f"    secrets:\n{lines}")
+        self.edit(
+            ".github/workflows/testflight.yml",
+            "    secrets: inherit\n",
+            f"    secrets:\n{lines}",
+        )
         self.assertIn("testflight.yml: needs 'secrets: inherit'", self.messages())
         self.edit(
             ".github/workflows/testflight.yml",
