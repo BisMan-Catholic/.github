@@ -9,8 +9,8 @@ on:
     - cron: "17 9 * * 3"
   workflow_dispatch:
     inputs:
-      github-mac:
-        description: Use GitHub's Mac (paid minutes) instead of the organization's Macs
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
         type: boolean
         default: false
 
@@ -23,8 +23,7 @@ jobs:
     # Lets Build check whether the organization's Macs are online (RUNNER_STATUS_TOKEN).
     secrets: inherit
     with:
-      # The Run workflow checkbox above: skip the organization's Macs for this run.
-      use-fallback-runner: ${{ inputs.github-mac == true }}
+      self-hosted: ${{ inputs.self-hosted == true }}
       # Only what else differs from the defaults (the scheme named after the repo, for iOS).
       # targets: |
       #   SCHEME iOS

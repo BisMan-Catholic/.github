@@ -89,9 +89,20 @@ on:
         type: string
         default: ""
       runner:
-        description: The macOS runner with Xcode 27, for the Swift scan. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
+        description: The macOS runner with Xcode 27, for the Swift scan, used when self-hosted is on. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
         type: string
         default: '["self-hosted", "macOS", "ARM64"]'
+      self-hosted:
+        description: >-
+          Run the Swift scan on the organization's own Macs (runner), and the other jobs on
+          its own Linux machines. Off, the default, runs everything on GitHub's runners.
+          Callers pass the "Use the organization's own runners" checkbox on Run workflow.
+        type: boolean
+        default: false
+      fallback-runner:
+        description: GitHub's Mac for the Swift scan when self-hosted is off. The default, macos-26, is free for public repositories.
+        type: string
+        default: macos-26
 
 permissions:
   contents: read
@@ -103,7 +114,7 @@ concurrency:
 jobs:
   plan:
     name: Plan
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       any: ${{ steps.plan.outputs.any }}
@@ -136,7 +147,7 @@ jobs:
     name: Analyze (${{ matrix.language }})
     needs: plan
     if: needs.plan.outputs.any == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -177,7 +188,7 @@ jobs:
   swift:
     name: Analyze (swift)
     if: inputs.swift
-    runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner }}
+    runs-on: ${{ !inputs.self-hosted && inputs.fallback-runner || (startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner) }}
     timeout-minutes: 90
     permissions:
       contents: read

@@ -29,6 +29,14 @@ name: Changes
 on:
   workflow_call:
     inputs:
+      self-hosted:
+        description: >-
+          Run on the organization's own Linux machines instead of GitHub's. Off by default.
+          Callers pass the "Use the organization's own runners" checkbox on Run workflow;
+          the job waits for one of those machines, since moving a job this short to
+          GitHub's when they're offline would itself need a job on GitHub's.
+        type: boolean
+        default: false
       areas:
         description: "One line per area: a name, a colon, then space-separated patterns (! leaves files out)."
         type: string
@@ -44,7 +52,7 @@ permissions:
 jobs:
   changes:
     name: Changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     outputs:
       areas: ${{ steps.areas.outputs.areas }}

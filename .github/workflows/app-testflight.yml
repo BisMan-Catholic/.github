@@ -105,17 +105,25 @@ on:
         type: boolean
         default: false
       runner:
-        description: The macOS runner with Xcode 27. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
+        description: The macOS runner with Xcode 27. A label, or a JSON list of labels; used when self-hosted is on. The default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
         type: string
         default: '["self-hosted", "macOS", "ARM64"]'
+      self-hosted:
+        description: >-
+          Run on the organization's own Macs (runner), or on fallback-runner when none of
+          them is online. Off, the default, runs on fallback-runner, GitHub's Mac. Callers
+          pass the "Use the organization's own runners" checkbox on Run workflow.
+        type: boolean
+        default: false
       fallback-runner:
         description: >-
-          GitHub's Mac to use when none of the organization's Macs named by runner is
-          online (needs the RUNNER_STATUS_TOKEN secret). Blank always waits for them.
-          The default, xcode-27, is the organization's GitHub-hosted larger runner
-          with Xcode 27, which the Apple jobs used before the organization's own Macs.
+          GitHub's Mac: used when self-hosted is off, and when it's on but none of the
+          organization's Macs named by runner is online (that check needs the
+          RUNNER_STATUS_TOKEN secret). The default, macos-26, is free for public
+          repositories. xcode-27, the organization's GitHub-hosted larger runner with
+          Xcode 27, is paid by the minute. Blank always uses runner.
         type: string
-        default: xcode-27
+        default: macos-26
     outputs:
       version:
         description: The marketing version that was uploaded.
@@ -149,6 +157,8 @@ jobs:
       project: ${{ steps.version.outputs.project }}
       runner: ${{ steps.runner.outputs.runner }}
     steps:
+      # Unless self-hosted is on (the "Use the organization's own runners" checkbox),
+      # the Apple jobs run on fallback-runner, GitHub's Mac, without asking.
       # The runner input names the organization's own Macs. When none of them is
       # online (a Mac asleep, off or disconnected), the Apple jobs run on
       # fallback-runner, GitHub's Mac, instead of waiting. Reading the
@@ -159,6 +169,7 @@ jobs:
         env:
           RUNNER_INPUT: ${{ inputs.runner }}
           FALLBACK: ${{ inputs.fallback-runner }}
+          SELF_HOSTED: ${{ inputs.self-hosted }}
           TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           ORG: ${{ github.repository_owner }}
         run: |
@@ -171,7 +182,10 @@ jobs:
           labels = json.loads(raw) if raw.startswith("[") else [raw]
           chosen = labels
           fallback = os.environ["FALLBACK"].strip()
-          if "self-hosted" in labels and fallback:
+          if "self-hosted" in labels and fallback and os.environ.get("SELF_HOSTED") != "true":
+              chosen = [fallback]
+              print(f"Runs on {fallback} (GitHub's Mac). To use the organization's Macs, tick \"Use the organization's own runners\" on Run workflow.")
+          elif "self-hosted" in labels and fallback:
               token = os.environ.get("TOKEN", "")
               if not token:
                   print("::notice::No RUNNER_STATUS_TOKEN secret, so the job waits for the organization's Macs even if they're offline.")
@@ -201,7 +215,7 @@ jobs:
                           print(f"Using the organization's Mac: {', '.join(online)}")
                       else:
                           chosen = [fallback]
-                          print(f"::warning::No organization Mac with {', '.join(labels)} is online, so this runs on {fallback} (GitHub's Mac, paid minutes).")
+                          print(f"::warning::No organization Mac with {', '.join(labels)} is online, so this runs on {fallback} (GitHub's Mac).")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"runner={json.dumps(chosen)}\n")
           PY
