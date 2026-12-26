@@ -58,15 +58,22 @@ on:
         description: The JDK that runs Gradle.
         type: string
         default: "21"
+      self-hosted:
+        description: >-
+          Run on the organization's own Linux machines (runner), or on fallback-runner when
+          none of them is online. Off, the default, runs on fallback-runner, GitHub's Linux.
+          Callers pass the "Use the organization's own runners" checkbox on Run workflow.
+        type: boolean
+        default: false
       runner:
         description: >-
           The Linux runner: a label, or a JSON list of labels. The default is any of the
-          organization's own x86_64 Linux machines (self-hosted Ubuntu runners).
+          organization's own x86_64 Linux machines (self-hosted Ubuntu runners), used when self-hosted is on.
         type: string
         default: '["self-hosted", "Linux", "X64"]'
       fallback-runner:
         description: >-
-          GitHub's Linux to use when none of the organization's Linux machines is online,
+          GitHub's Linux: used when self-hosted is off, and when none of the organization's Linux machines is online,
           when the RUNNER_STATUS_TOKEN secret isn't passed, and for pull requests from
           forks. Blank waits for the organization's machines (a fork still uses ubuntu-latest).
         type: string
@@ -93,6 +100,8 @@ jobs:
     outputs:
       runner: ${{ steps.pick.outputs.runner }}
     steps:
+      # Unless self-hosted is on (the "Use the organization's own runners" checkbox),
+      # the job runs on GitHub's Linux without asking.
       # The runner input names the organization's own Linux machines (the self-hosted
       # Ubuntu runners). When none of them is online,
       # the job runs on fallback-runner, GitHub's Linux, instead of waiting. A pull
@@ -105,6 +114,7 @@ jobs:
         env:
           RUNNER_INPUT: ${{ inputs.runner }}
           FALLBACK: ${{ inputs.fallback-runner }}
+          SELF_HOSTED: ${{ inputs.self-hosted }}
           TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           ORG: ${{ github.repository_owner }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -119,7 +129,10 @@ jobs:
           fallback = os.environ["FALLBACK"].strip()
           hosted = fallback if fallback and "self-hosted" not in fallback.lower() and not fallback.startswith("[") else "ubuntu-latest"
           chosen = labels or [hosted]
-          if "self-hosted" in (label.lower() for label in labels):
+          if "self-hosted" in (label.lower() for label in labels) and os.environ.get("SELF_HOSTED") != "true":
+              chosen = [hosted]
+              print(f"Runs on {hosted} (GitHub's Linux). To use the organization's Linux machines, tick \"Use the organization's own runners\" on Run workflow.")
+          elif "self-hosted" in (label.lower() for label in labels):
               token = os.environ.get("TOKEN", "")
               if os.environ["FORK_PR"] == "true":
                   chosen = [hosted]

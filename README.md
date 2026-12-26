@@ -103,8 +103,9 @@ in `docs/RELEASING.md`; the shared steps are below.
   in `ios/`, next to its server), every shared workflow takes
   `working-directory: ios`; `fastlane/`, the docs and `.github/` stay at the
   top.
-- Builds run on the organization's self-hosted Apple silicon Macs (the
-  `runner` input changes it; see One-time setup).
+- Builds run on GitHub's runners unless a run picks the organization's own
+  with the **Use the organization's own runners** checkbox (see Choosing
+  runners).
 - Swift and SwiftUI; data in Core Data or SwiftData with CloudKit. Core Data
   where the app shares a store with another iCloud user, since SwiftData's
   CloudKit sync can't.
@@ -126,9 +127,10 @@ The caller passes only what differs from the defaults:
 | `test` | `false` | Also run each iOS scheme's tests on the newest iPhone Pro simulator (with the newest crash report if they fail). |
 | `test-only` | | Test targets or classes to run, for example `TwoCentsTests`; blank runs all of the scheme's tests. |
 | `skip-testing` | | Test targets or classes left out, such as the screenshot UI tests. |
-| `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
-| `fallback-runner` | `xcode-27` | GitHub's Mac to use when none of the organization's Macs is online. See macOS runner below. |
-| `use-fallback-runner` | `false` | Run on `fallback-runner` without checking the organization's Macs, for a run where they're online but stuck or too slow. Callers pass it from a **Run workflow** checkbox; see When the Macs are offline. |
+| `self-hosted` | `false` | Run on the organization's own Macs (`runner`) instead of GitHub's (`fallback-runner`). Callers pass the **Use the organization's own runners** checkbox; see Choosing runners. |
+| `runner` | `["self-hosted", "macOS", "ARM64"]` | The organization's Macs, used when `self-hosted` is on: a label, or a JSON list of labels. |
+| `fallback-runner` | `macos-26` | GitHub's Mac: used when `self-hosted` is off, and when it's on but none of the organization's Macs is online. |
+| `use-fallback-runner` | `false` | Old name for running on `fallback-runner`; leaving `self-hosted` off does the same. Kept so older callers still work. |
 | `fork-runner` | `macos-26` | The macOS runner for a pull request from a fork: one GitHub-hosted label, never the organization's Macs. It uses that Mac's newest Xcode 27 if it has one. |
 
 Build runs on every push to `main`, every pull request, and on Wednesdays.
@@ -166,10 +168,12 @@ jobs:
     secrets: inherit
 ```
 
-The Android build and the Google Play upload run on the organization's own
-Linux machines when one is online, and on GitHub's Linux otherwise (see Linux
-runners below). Both take `runner` (default `["self-hosted", "Linux", "X64"]`)
-and `fallback-runner` (default `ubuntu-latest`).
+The Android build and the Google Play upload run on GitHub's Linux, or on the
+organization's own Linux machines when a run ticks **Use the organization's
+own runners** and one is online (see Choosing runners and Linux runners
+below). Both take `self-hosted` (default `false`), `runner` (default
+`["self-hosted", "Linux", "X64"]`) and `fallback-runner` (default
+`ubuntu-latest`).
 
 The standards check warns about an Android app that `build.yml` doesn't
 build, and about a separate `android-build.yml`.
@@ -198,8 +202,9 @@ turns the default setup off (Settings → Code security → CodeQL analysis).
 | `android-working-directory`, `android-module`, `java-version` | `.`, `app`, `21` | The Android app, for `java-kotlin`. |
 | `swift` | `false` | Also scan the Swift on a Mac. Callers usually pass `${{ github.event_name != 'pull_request' }}`, so pull requests don't wait for a Mac. |
 | `targets`, `working-directory`, `project`, `build-settings` | as in Build | The Apple schemes built for the Swift scan. |
-| `runner` | `["self-hosted", "macOS", "ARM64"]` | The macOS runner: a label, or a JSON list of labels. |
-| `fallback-runner` | `xcode-27` | GitHub's Mac to use when none of the organization's Macs is online. |
+| `self-hosted` | `false` | Scan Swift on the organization's own Macs (`runner`) and run the Linux jobs on its own Linux machines. |
+| `runner` | `["self-hosted", "macOS", "ARM64"]` | The organization's Macs, used when `self-hosted` is on: a label, or a JSON list of labels. |
+| `fallback-runner` | `macos-26` | GitHub's Mac for the Swift scan when `self-hosted` is off. |
 
 CathedralKnights has its own `codeql.yml`, which this shared workflow follows;
 it can move to it later.
@@ -414,8 +419,9 @@ code uploaded so codes keep going up.
 
 ### macOS runner
 
-The Apple jobs run on self-hosted Macs registered to the BisMan-Catholic
-organization. Self-hosted jobs don't use GitHub's paid macOS minutes; the
+When a run ticks **Use the organization's own runners** (see Choosing
+runners below), the Apple jobs run on self-hosted Macs registered to the
+BisMan-Catholic organization. Self-hosted jobs don't use GitHub's paid macOS minutes; the
 small Linux jobs around them still run on GitHub's own runners. Each Mac runs
 one job at a time, and the others wait in line.
 
@@ -448,41 +454,57 @@ To set up a Mac, or a replacement:
    **Organization settings → Actions → General**, set fork pull request
    workflows to **Require approval for all external contributors**.
 
-#### When the Macs are offline
+#### Choosing runners
 
-Before the Apple jobs start, a short Linux job asks GitHub whether any of the
-organization's Macs with the `runner` labels is online. If none is, the jobs
-run on `fallback-runner` instead (default `xcode-27`, the GitHub-hosted larger
-runner with Xcode 27, which uses paid minutes), and the run shows a warning
-saying so. A Mac that's online but busy still gets the job, which waits for
-it. A job that fails on a Mac is never run again on GitHub's, since TestFlight
-would upload the same build number twice. TestFlight signs with the saved
-certificate on either Mac, so the builds match. Pass `fallback-runner: ""` to
-always wait for the organization's Macs.
+Every workflow you can start from **Actions → Run workflow** has a **Use the
+organization's own runners** checkbox, unchecked by default:
 
-A Mac can also be online but stuck, or too slow for the job's time limit. For
-those times, `build.yml` has a **Use GitHub's Mac** checkbox on **Actions →
-Build → Run workflow**: checked, the Apple jobs go straight to
-`fallback-runner` without asking about the organization's Macs. The caller
-passes it on as `use-fallback-runner`:
+- **Unchecked**, and for every run that starts by itself (a push, a pull
+  request, a schedule, a tag or a published release), the jobs run on GitHub's
+  runners: `fallback-runner` for the Apple jobs (default `macos-26`, free for
+  public repositories) and `ubuntu-latest` for the Linux jobs. If GitHub's Mac
+  has no Xcode 27 yet, the Apple jobs use its default Xcode and say so.
+- **Checked**, the Apple jobs run on the organization's Macs and the Android
+  build and Google Play upload on its Linux machines. Before they start, a
+  short Linux job asks GitHub whether any of those machines with the `runner`
+  labels is online. If none is, the jobs run on GitHub's runners instead, and
+  the run shows a warning saying so. A machine that's online but busy still
+  gets the job, which waits for it. Without the `RUNNER_STATUS_TOKEN` secret,
+  or if GitHub can't be asked, the Apple jobs wait for the organization's
+  Macs. The short jobs (Validate, Draft release, Changes) go straight to the
+  organization's Linux machines and wait for one, since moving a job that
+  short to GitHub's would itself take a job on GitHub's.
+
+A pull request from a fork never runs on the organization's machines. The Play
+listing assets always run on GitHub's Linux, since the Android emulator needs
+KVM, so that workflow has no checkbox. A job that fails on a Mac is never run
+again on GitHub's, since TestFlight would upload the same build number twice.
+TestFlight signs with the saved certificate on either Mac, so the builds
+match. To use the GitHub-hosted larger runner with Xcode 27, pass
+`fallback-runner: xcode-27`; it's paid by the minute, even in public
+repositories.
+
+Each caller declares the checkbox and passes it on as `self-hosted`:
 
 ```yaml
 on:
   workflow_dispatch:
     inputs:
-      github-mac:
-        description: Use GitHub's Mac (paid minutes) instead of the organization's Macs
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
         type: boolean
         default: false
 jobs:
   build:
     uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
     with:
-      use-fallback-runner: ${{ inputs.github-mac == true }}
+      self-hosted: ${{ inputs.self-hosted == true }}
 ```
 
-Re-running a run uses the same choice it was started with, so start a new run
-to switch.
+A workflow with its own jobs instead of a shared one picks the runner the same
+way: `runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "Linux",
+"X64"]') || 'ubuntu-latest' }}`. Re-running a run uses the same choice it was
+started with, so start a new run to switch.
 
 Reading the organization's runners takes a token, set up once:
 
@@ -495,7 +517,7 @@ Reading the organization's runners takes a token, set up once:
    `build.yml` passes `secrets: inherit` to `app-build.yml` (the templates do).
    TestFlight, Screenshots and App Store Release callers already do.
 
-Without the token, the jobs always wait for the organization's Macs.
+Without the token, a run with the checkbox ticked waits for the organization's Macs.
 
 The `runner` input still takes any other label, such as a GitHub-hosted
 larger runner, if the Macs are ever away.
@@ -508,15 +530,16 @@ Google Play upload (`android-play.yml`). Each asks for `["self-hosted",
 "Linux", "X64"]`, labels GitHub gives these runners by itself, so no Mac ever
 matches them.
 
-Before those jobs start, a short job on GitHub's Linux asks GitHub whether
-any of them is online, as for the Macs. If none is, if the caller passes
+They're used only when a run ticks **Use the organization's own runners**
+(see Choosing runners). Before those jobs start, a short job on GitHub's
+Linux asks GitHub whether any of them is online, as for the Macs. If none is, if the caller passes
 no `RUNNER_STATUS_TOKEN` (so `build.yml`'s Android job passes `secrets:
 inherit`), or for a pull request from a fork, the job runs on
 `fallback-runner`, GitHub's `ubuntu-latest`. A machine that's online but busy
-still gets the job, which waits for it. The small jobs (Plan, Changes,
-Validate, Draft release, the release checks) stay on GitHub's Linux: the job
-that would pick a machine for them runs there anyway, so moving them saves
-nothing. The Play listing assets also stay there, since the Android emulator
+still gets the job, which waits for it. The jobs that pick a runner (Plan,
+the release checks) always stay on GitHub's Linux. With the checkbox ticked,
+Changes, Validate and Draft release go straight to these machines and wait
+for one. The Play listing assets also stay there, since the Android emulator
 needs KVM, which these runners don't offer.
 
 To set up a Linux runner, or a replacement:

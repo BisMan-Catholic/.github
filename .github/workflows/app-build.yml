@@ -71,22 +71,30 @@ on:
         type: string
         default: ""
       runner:
-        description: The macOS runner with Xcode 27. A label, or a JSON list of labels; the default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
+        description: The macOS runner with Xcode 27. A label, or a JSON list of labels; used when self-hosted is on. The default is any self-hosted Apple silicon Mac, since Xcode 27 does not run on Intel.
         type: string
         default: '["self-hosted", "macOS", "ARM64"]'
+      self-hosted:
+        description: >-
+          Run on the organization's own Macs (runner), or on fallback-runner when none of
+          them is online. Off, the default, runs on fallback-runner, GitHub's Mac. Callers
+          pass the "Use the organization's own runners" checkbox on Run workflow.
+        type: boolean
+        default: false
       fallback-runner:
         description: >-
-          GitHub's Mac to use when none of the organization's Macs named by runner is
-          online (needs the RUNNER_STATUS_TOKEN secret). Blank always waits for them.
-          The default, xcode-27, is the organization's GitHub-hosted larger runner
-          with Xcode 27, which the Apple jobs used before the organization's own Macs.
+          GitHub's Mac: used when self-hosted is off, and when it's on but none of the
+          organization's Macs named by runner is online (that check needs the
+          RUNNER_STATUS_TOKEN secret). The default, macos-26, is free for public
+          repositories. xcode-27, the organization's GitHub-hosted larger runner with
+          Xcode 27, is paid by the minute. Blank always uses runner.
         type: string
-        default: xcode-27
+        default: macos-26
       use-fallback-runner:
         description: >-
-          Run on fallback-runner, GitHub's Mac (paid minutes), without checking whether the
-          organization's Macs are online: for a run where they're online but stuck or too
-          slow. Callers pass it from a checkbox on Run workflow (workflow_dispatch).
+          Old name for running on fallback-runner, GitHub's Mac, without checking the
+          organization's Macs. Leaving self-hosted off now does the same; this stays so
+          callers that still pass it keep working.
         type: boolean
         default: false
       fork-runner:
@@ -117,6 +125,8 @@ jobs:
       packages: ${{ steps.plan.outputs.packages }}
       runner: ${{ steps.runner.outputs.runner }}
     steps:
+      # Unless self-hosted is on (the "Use the organization's own runners" checkbox),
+      # the Apple jobs run on fallback-runner, GitHub's Mac, without asking.
       # The runner input names the organization's own Macs. When none of them is
       # online (a Mac asleep, off or disconnected), the Apple jobs run on
       # fallback-runner, GitHub's Mac, instead of waiting. Reading the
@@ -128,6 +138,7 @@ jobs:
         env:
           RUNNER_INPUT: ${{ inputs.runner }}
           FALLBACK: ${{ inputs.fallback-runner }}
+          SELF_HOSTED: ${{ inputs.self-hosted }}
           FORCE_FALLBACK: ${{ inputs.use-fallback-runner }}
           TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
           ORG: ${{ github.repository_owner }}
@@ -145,7 +156,10 @@ jobs:
               if not fallback:
                   raise SystemExit("::error::use-fallback-runner needs fallback-runner set to GitHub's Mac.")
               chosen = [fallback]
-              print(f"::warning::Asked to run on {fallback} (GitHub's Mac, paid minutes), so the organization's Macs aren't used.")
+              print(f"::warning::Asked to run on {fallback} (GitHub's Mac), so the organization's Macs aren't used.")
+          elif "self-hosted" in labels and fallback and os.environ.get("SELF_HOSTED") != "true":
+              chosen = [fallback]
+              print(f"Runs on {fallback} (GitHub's Mac). To use the organization's Macs, tick \"Use the organization's own runners\" on Run workflow.")
           elif "self-hosted" in labels and fallback:
               token = os.environ.get("TOKEN", "")
               if not token:
@@ -176,7 +190,7 @@ jobs:
                           print(f"Using the organization's Mac: {', '.join(online)}")
                       else:
                           chosen = [fallback]
-                          print(f"::warning::No organization Mac with {', '.join(labels)} is online, so this runs on {fallback} (GitHub's Mac, paid minutes).")
+                          print(f"::warning::No organization Mac with {', '.join(labels)} is online, so this runs on {fallback} (GitHub's Mac).")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"runner={json.dumps(chosen)}\n")
           PY

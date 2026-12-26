@@ -22,6 +22,14 @@ name: App validation
 on:
   workflow_call:
     inputs:
+      self-hosted:
+        description: >-
+          Run on the organization's own Linux machines instead of GitHub's. Off by default.
+          Callers pass the "Use the organization's own runners" checkbox on Run workflow;
+          the job waits for one of those machines, since moving a job this short to
+          GitHub's when they're offline would itself need a job on GitHub's.
+        type: boolean
+        default: false
       working-directory:
         description: The folder with project.yml, when the app isn't at the top of the repository (for example ios).
         type: string
@@ -33,7 +41,7 @@ permissions:
 jobs:
   standards:
     name: Standards
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
